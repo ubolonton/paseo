@@ -14,10 +14,11 @@ description: Rebase the ublt branch onto a new upstream Paseo release tag, resol
    git tag --sort=-creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -3
    ```
 
-2. Find the current base: the newest stable upstream tag that `ublt` contains.
+2. Find the current base: the newest stable upstream tag that `ublt` contains. The script excludes
+   the fork's release tags (`v0.22.0+ublt.3`), which also match `v*`.
 
    ```sh
-   git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' ublt
+   ublt/scripts/base-tag.sh ublt
    ```
 
 3. Rebase with conflict reuse on.
@@ -46,5 +47,5 @@ description: Rebase the ublt branch onto a new upstream Paseo release tag, resol
 6. Check the "Rebase checks" of each change in `ublt/changes.md` against the new upstream code.
 
 7. Report: the old and new base, conflicts and how you resolved them, and test results. Do not
-   push. The operator force-pushes `ublt`, pushes the tag `ublt-v<new>-1`, and runs
+   push. The operator force-pushes `ublt`, pushes the tag `v<new>+ublt.1`, and runs
    `mise run ublt:disable-upstream-workflows`.

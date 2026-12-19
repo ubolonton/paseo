@@ -18,10 +18,17 @@ the change.
 ### fork-meta
 
 - `lefthook-local.yml` replaces the `typecheck` job of `lefthook.yml` by name. Check the name.
-- `ublt/scripts/pack.sh` packs the same workspaces as `docker/base/Dockerfile`. Check the list.
+- `ublt/scripts/pack.sh` lists the same workspaces as `docker/base/Dockerfile`. Check the list. It
+  packs only the workspaces that the fork changed, plus `cli`. A change that edits a new workspace
+  adds its tarball to the release.
+- `ublt/scripts/pack.sh` runs `build:server-deps` so that the packed workspaces build against the
+  others. Check that it still builds every workspace dependency of `server` and `cli`.
 - `ublt/scripts/pack.sh` runs the server's `prepack` without its web UI step. Check that `prepack`
   is still `build:clean` plus the web UI build.
 - The release workflow reads the node version from `.tool-versions`.
+- Release tags are `v<upstream>+ublt.<n>` (older: `ublt-v<upstream>-<n>`). They match upstream's `v*`
+  tag triggers, so upstream workflows must stay disabled (`mise run ublt:disable-upstream-workflows`).
+  A new upstream workflow arrives active. `ublt/scripts/base-tag.sh` excludes the fork tags.
 
 ### no-self-update
 

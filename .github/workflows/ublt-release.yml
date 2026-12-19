@@ -1,11 +1,12 @@
 # Publishes a fork release: the daemon tarballs to a GitHub release.
-# Tests run before the tag (the home-lab repo, docs/how-to/paseo-fork.org). Tag: ublt-v<upstream>-<n>.
+# Tests run before the tag (the home-lab repo, docs/how-to/paseo-fork.org).
+# Tag: v<upstream>+ublt.<n>, the npm version with a "v" prefix. Older releases used ublt-v<upstream>-<n>.
 name: ublt release
 
 on:
   push:
     tags:
-      - "ublt-v*"
+      - "v*+ublt.*"
 
 permissions:
   contents: write
@@ -25,15 +26,23 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          rest="${tag#ublt-v}"
-          base="${rest%-*}"
-          n="${rest##*-}"
-          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$n" =~ ^[0-9]+$ ]] || {
-            echo "Tag $tag does not match ublt-v<x.y.z>-<n>" >&2
+          [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)\+ublt\.([0-9]+)$ ]] || {
+            echo "Tag $tag does not match v<x.y.z>+ublt.<n>" >&2
             exit 1
           }
-          echo "base=v$base" >>"$GITHUB_OUTPUT"
-          echo "npm=$base+ublt.$n" >>"$GITHUB_OUTPUT"
+          echo "base=v${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
+          echo "npm=${tag#v}" >>"$GITHUB_OUTPUT"
+      - name: Fetch the upstream base tag
+        env:
+          BASE: ${{ steps.version.outputs.base }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/getpaseo/paseo "+refs/tags/$BASE:refs/tags/$BASE"
+          found=$(ublt/scripts/base-tag.sh)
+          [[ "$found" == "$BASE" ]] || {
+            echo "Tag base $BASE is not the base of HEAD ($found)" >&2
+            exit 1
+          }
       - run: ublt/scripts/install.sh
       - run: ublt/scripts/pack.sh out "${{ steps.version.outputs.npm }}"
       - name: Create release
@@ -42,7 +51,6 @@ jobs:
           BASE: ${{ steps.version.outputs.base }}
         run: |
           set -euo pipefail
-          git fetch --no-tags https://github.com/getpaseo/paseo "+refs/tags/$BASE:refs/tags/$BASE"
           {
             echo "Base: $BASE"
             echo
