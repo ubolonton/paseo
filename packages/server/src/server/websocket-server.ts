@@ -183,6 +183,7 @@ import {
 import { DaemonPasswordStore } from "./auth/daemon-password-store.js";
 import { isOwnerSocket } from "./owner-ipc.js";
 import { resolveSessionAdmission } from "./session-admission-auth.js";
+import { loadPasswordPermissions, restrictPasswordAdmission } from "./password-permissions.js";
 import {
   WebSocketRuntimeMetricsWindow,
   type WebSocketRuntimeCounters,
@@ -822,6 +823,7 @@ export class VoiceAssistantWebSocketServer {
     return createToolHosts(this.connectedHosts, permissions);
   }
   private readonly passwordStore: DaemonPasswordStore;
+  private readonly passwordPermissions: readonly DaemonPermission[] | null;
   private readonly worktreesRoot: string | undefined;
   private readonly daemonConfigStore: DaemonConfigStore;
   private readonly pushNotifications: PushNotifications;
@@ -1134,6 +1136,7 @@ export class VoiceAssistantWebSocketServer {
       logger: logger.child({ module: "connected-hosts" }),
     });
     this.passwordStore = this.resolvePasswordStore(auth, daemonConfigStore);
+    this.passwordPermissions = loadPasswordPermissions(this.logger);
     this.daemonConfigStore = daemonConfigStore;
     this.unsubscribePasswordChange = this.bindPasswordReloadListener();
     this.mcpBaseUrl = mcpBaseUrl;
@@ -2361,7 +2364,10 @@ export class VoiceAssistantWebSocketServer {
     }
 
     this.clearPendingConnection(ws);
-    const admitted = applySessionPermissionCeiling(pending.admission, message.sessionPermissions);
+    const admitted = applySessionPermissionCeiling(
+      restrictPasswordAdmission(pending.admission, this.passwordPermissions),
+      message.sessionPermissions,
+    );
     pending.admission = admitted;
     pending.identity.clientId = clientId;
     if (message.appVersion) {
