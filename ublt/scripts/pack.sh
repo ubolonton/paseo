@@ -1,30 +1,47 @@
 #!/usr/bin/env bash
-# Packs the daemon's npm workspaces into OUT_DIR and writes SHA256SUMS. The server tarball has no
-# web UI: the fleet serves upstream's web UI of the same version.
+# Packs the daemon's npm workspaces that the fork changed, plus cli, into OUT_DIR and writes
+# SHA256SUMS. The server tarball has no web UI: the fleet serves upstream's web UI of the same version.
 #
 # Usage: ublt/scripts/pack.sh OUT_DIR [VERSION]
 #
-# VERSION (such as 0.22.0+ublt.1) goes into @getpaseo/server and @getpaseo/cli. Build metadata keeps
-# the internal "0.22.0" pins and the plugin requirement checks satisfied. Stamping edits their
-# package.json, so it needs a clean tree.
+# A workspace is packed only when the fork changed files under packages/<name>/ since the upstream
+# base tag. cli is always packed: it is the entry point that users install. npm takes the other
+# @getpaseo/* packages from the npm registry at the exact pinned upstream version, which is the same
+# code.
+#
+# VERSION (such as 0.22.0+ublt.1) goes into the packed workspaces. Build metadata keeps the internal
+# "0.22.0" pins and the plugin requirement checks satisfied. Stamping edits their package.json, so
+# it needs a clean tree.
 set -euo pipefail
 
 out=$(realpath -m "$1")
 version=${2:-}
 cd "$(dirname "$0")/../.."
 
-# All of them get installed together. With the cli tarball alone, npm takes the others from the
-# npm registry, which is upstream code. Dependency order: each prepack builds its own package
-# against the dist of the ones before it. Same list as docker/base/Dockerfile.
-packages=(highlight relay protocol client plugin server cli)
+base=$(ublt/scripts/base-tag.sh)
+
+# Dependency order. Same list as docker/base/Dockerfile.
+all=(highlight relay protocol client plugin server cli)
+packages=()
+for p in "${all[@]}"; do
+    if [[ $p == cli ]] || ! git diff --quiet "$base" HEAD -- "packages/$p"; then
+        packages+=("$p")
+    fi
+done
+echo "pack.sh: base $base, packing: ${packages[*]}" >&2
 
 if [[ -n $version ]]; then
     if ! git diff --quiet; then
         echo "pack.sh: stamping a version needs a clean tree" >&2
         exit 1
     fi
-    npm pkg set version="$version" -w @getpaseo/server -w @getpaseo/cli
+    ws=()
+    for p in "${packages[@]}"; do ws+=(-w "@getpaseo/$p"); done
+    npm pkg set version="$version" "${ws[@]}"
 fi
+
+# The packed workspaces build against the dist of the ones that are not packed.
+npm run build:server-deps
 
 mkdir -p "$out"
 for p in "${packages[@]}"; do

@@ -25,13 +25,13 @@ description = "Run server vitest without the caller's PASEO_* env, with args suc
 run = "ublt/scripts/test.sh"
 
 [tasks."ublt:pack"]
-description = "Pack the release tarballs: ublt:pack OUT_DIR [VERSION]"
+description = "Pack the release tarballs (changed workspaces and cli): ublt:pack OUT_DIR [VERSION]"
 run = "ublt/scripts/pack.sh"
 
 [tasks."ublt:changes"]
 description = "List fork commits since the upstream base tag, with their X-Fork-Change ids"
 run = '''
-base=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' ublt)
+base=$(ublt/scripts/base-tag.sh ublt)
 git log --reverse --format='%(trailers:key=X-Fork-Change,valueonly,separator=%x2C) %h %s' "$base..ublt"
 '''
 
