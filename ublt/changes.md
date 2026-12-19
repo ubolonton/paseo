@@ -3,10 +3,11 @@
 For maintainers: what each `X-Fork-Change` id edits in upstream files, and what to check on a rebase.
 What a change does for users is in its feature doc. `mise run ublt:changes` lists the commits.
 
-| Id               | Feature doc                                              | Upstream files edited                                                                  |
-| ---------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `fork-meta`      | none                                                     | none                                                                                   |
-| `no-self-update` | [features/no-self-update.md](features/no-self-update.md) | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
+| Id                     | Feature doc                                                          | Upstream files edited                                                                  |
+| ---------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `fork-meta`            | none                                                                 | none                                                                                   |
+| `no-self-update`       | [features/no-self-update.md](features/no-self-update.md)             | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
+| `password-permissions` | [features/password-permissions.md](features/password-permissions.md) | `websocket-server.ts`                                                                  |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -25,3 +26,7 @@ the change.
 
 Upstream marks the `daemonSelfUpdate` server-info flag for removal (its `COMPAT` comment). If it is
 gone, find what the app uses to show the update action.
+
+### password-permissions
+
+A new `SessionAuthMethod` that the password admits must go in `PASSWORD_AUTH_METHODS`.
