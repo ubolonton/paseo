@@ -1,0 +1,50 @@
+# Publishes a fork release: the daemon tarballs to a GitHub release.
+# Tests run before the tag (the home-lab repo, docs/how-to/paseo-fork.org). Tag: ublt-v<upstream>-<n>.
+name: ublt release
+
+on:
+  push:
+    tags:
+      - "ublt-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .tool-versions
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          rest="${tag#ublt-v}"
+          base="${rest%-*}"
+          n="${rest##*-}"
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$n" =~ ^[0-9]+$ ]] || {
+            echo "Tag $tag does not match ublt-v<x.y.z>-<n>" >&2
+            exit 1
+          }
+          echo "base=v$base" >>"$GITHUB_OUTPUT"
+          echo "npm=$base+ublt.$n" >>"$GITHUB_OUTPUT"
+      - run: ublt/scripts/install.sh
+      - run: ublt/scripts/pack.sh out "${{ steps.version.outputs.npm }}"
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.version.outputs.base }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Base: $BASE"
+            echo
+            git log --reverse --format='- %(trailers:key=X-Fork-Change,valueonly,separator=%x2C) %s' "$BASE..HEAD"
+          } >notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-file notes.md
