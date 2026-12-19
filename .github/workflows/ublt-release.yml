@@ -6,7 +6,8 @@ name: ublt release
 on:
   push:
     tags:
-      - "v*+ublt.*"
+      # "+" is a glob operator in filter patterns, so it is escaped.
+      - 'v*\+ublt.*'
 
 permissions:
   contents: write
