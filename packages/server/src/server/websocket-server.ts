@@ -237,6 +237,7 @@ import {
   type AccessTransport,
   type ProvenDeviceIdentity,
 } from "./access/index.js";
+import { loadPasswordPermissions, restrictPasswordAdmission } from "./password-permissions.js";
 import {
   WebSocketRuntimeMetricsWindow,
   type WebSocketRuntimeCounters,
@@ -1016,6 +1017,7 @@ export class VoiceAssistantWebSocketServer {
   }
   private readonly passwordStore: DaemonPasswordStore;
   private readonly accessService: AccessService;
+  private readonly passwordPermissions: readonly DaemonPermission[] | null;
   private readonly worktreesRoot: string | undefined;
   private readonly daemonConfigStore: DaemonConfigStore;
   private readonly notifications: Notifications;
@@ -1351,6 +1353,7 @@ export class VoiceAssistantWebSocketServer {
     });
     this.accessService = auth.accessService;
     this.passwordStore = auth.accessService.passwordStore;
+    this.passwordPermissions = loadPasswordPermissions(this.logger);
     this.daemonConfigStore = daemonConfigStore;
     this.bindAuthAndConfigListeners(providerSnapshotManager, speech);
     this.mcpBaseUrl = mcpBaseUrl;
@@ -2865,7 +2868,7 @@ export class VoiceAssistantWebSocketServer {
     const isCallerScopedPlugin = pluginRegistration?.kind === "caller";
 
     const admitted = applySessionPermissionCeiling(
-      pending.admission,
+      restrictPasswordAdmission(pending.admission, this.passwordPermissions),
       isCallerScopedPlugin ? undefined : message.sessionPermissions,
     );
     pending.admission = admitted;
