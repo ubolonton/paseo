@@ -10,10 +10,13 @@ export type RawHelloResult =
  */
 export async function rawHello(params: {
   port: number;
+  host?: string;
   headers?: Record<string, string>;
   password?: string;
 }): Promise<RawHelloResult> {
-  const ws = new WebSocket(`ws://127.0.0.1:${params.port}/ws`, { headers: params.headers });
+  const ws = new WebSocket(`ws://${params.host ?? "127.0.0.1"}:${params.port}/ws`, {
+    headers: params.headers,
+  });
   await new Promise<void>((resolve, reject) => {
     ws.once("open", () => resolve());
     ws.once("error", reject);
