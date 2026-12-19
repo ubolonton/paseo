@@ -238,6 +238,7 @@ import {
   type ProvenDeviceIdentity,
 } from "./access/index.js";
 import { loadPasswordPermissions, restrictPasswordAdmission } from "./password-permissions.js";
+import { ProxyPrincipals } from "./proxy-principals.js";
 import {
   WebSocketRuntimeMetricsWindow,
   type WebSocketRuntimeCounters,
@@ -377,6 +378,8 @@ interface WebSocketConnectionIdentity {
   clientId?: string;
   sessionId?: string;
   appVersion?: string;
+  // The login that a trusted proxy put in the principal header (ProxyPrincipals).
+  proxyLogin?: string;
 }
 
 interface WebSocketServerConfig {
@@ -1018,6 +1021,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly passwordStore: DaemonPasswordStore;
   private readonly accessService: AccessService;
   private readonly passwordPermissions: readonly DaemonPermission[] | null;
+  private readonly proxyPrincipals: ProxyPrincipals | null;
   private readonly worktreesRoot: string | undefined;
   private readonly daemonConfigStore: DaemonConfigStore;
   private readonly notifications: Notifications;
@@ -1354,6 +1358,7 @@ export class VoiceAssistantWebSocketServer {
     this.accessService = auth.accessService;
     this.passwordStore = auth.accessService.passwordStore;
     this.passwordPermissions = loadPasswordPermissions(this.logger);
+    this.proxyPrincipals = ProxyPrincipals.fromEnv(this.logger);
     this.daemonConfigStore = daemonConfigStore;
     this.bindAuthAndConfigListeners(providerSnapshotManager, speech);
     this.mcpBaseUrl = mcpBaseUrl;
@@ -2273,6 +2278,14 @@ export class VoiceAssistantWebSocketServer {
       this.socketLocalEndpoints.set(ws, requestMetadata.localEndpoint);
     this.socketIdentities.set(ws, identity);
     const connectionLogger = this.logger.child(toConnectionLogFields(identity));
+    // The callers that pass a request pause the socket, so frames wait for this lookup.
+    if (this.proxyPrincipals?.readLogin(request) !== undefined) {
+      identity.proxyLogin = await this.proxyPrincipals.trustedLogin(
+        request,
+        identity,
+        connectionLogger,
+      );
+    }
 
     const pending: PendingConnection = {
       connectionLogger,
@@ -3140,6 +3153,8 @@ export class VoiceAssistantWebSocketServer {
     pending: PendingConnection,
     proof?: AccessDeviceProof,
   ): HelloAnswer | Promise<HelloAnswer> {
+    const proxyAnswer = this.answerProxyHello(message, pending);
+    if (proxyAnswer) return proxyAnswer;
     const sourceKey =
       pending.identity.transport === "relay"
         ? "relay"
@@ -3401,6 +3416,35 @@ export class VoiceAssistantWebSocketServer {
     if (this.pendingConnections.get(ws) !== pending) return;
     pending.admission = answer.admission;
     await this.finalizeHello({ ws, message: hello, pending });
+  }
+
+  /**
+   * A trusted proxy login with permissions wins over a hello credential, which is then ignored: one
+   * identity gives the permissions of the connection. A login without permissions goes to the
+   * normal check when the client brings a credential, as a connection without a login does.
+   * Returns null to defer to that check.
+   */
+  private answerProxyHello(
+    message: WSHelloMessage,
+    pending: PendingConnection,
+  ): HelloAnswer | null {
+    const proxyLogin = pending.identity.proxyLogin;
+    if (pending.admission || proxyLogin === undefined || !this.proxyPrincipals) return null;
+    const admission = this.proxyPrincipals.admission(proxyLogin);
+    if (admission) {
+      pending.connectionLogger.info(
+        { principalId: admission.principalId, permissions: admission.permissions },
+        "Admitted proxy principal",
+      );
+      return { kind: "admitted", admission };
+    }
+    if (message.auth || message.device || pending.passwordOnOpen !== undefined) return null;
+    pending.connectionLogger.warn({ proxyLogin }, "Rejected hello from unknown proxy principal");
+    return {
+      kind: "rejected",
+      reason: "password_required",
+      message: `Login ${proxyLogin} has no permissions on this daemon`,
+    };
   }
 
   private closeThrottledHello(ws: WebSocketLike): void {

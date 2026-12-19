@@ -8,6 +8,7 @@ What a change does for users is in its feature doc. `mise run ublt:changes` list
 | `fork-meta`            | none                                                                 | none                                                                                   |
 | `no-self-update`       | [features/no-self-update.md](features/no-self-update.md)             | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
 | `password-permissions` | [features/password-permissions.md](features/password-permissions.md) | `websocket-server.ts`                                                                  |
+| `proxy-principals`     | [features/proxy-principals.md](features/proxy-principals.md)         | `websocket-server.ts`                                                                  |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -37,3 +38,11 @@ The limit must also be the admission's `permissionCeiling`: the daemon re-derive
 account permissions ∩ ceiling (`resolveEffectiveCallerPermissions`, `refreshAdmission`,
 `updatePrincipalPermissions`, resumes), and the account is Owner. A new path that reads the
 account without the ceiling skips the limit.
+
+### proxy-principals
+
+The header is read in `attachSocket` and used in `answerHello`, before `AccessService.resolveHello`.
+A new admission path that skips them also skips the header. A login without permissions defers to
+`resolveHello` when the client brings any credential: `hello.auth`, `hello.device`, or a password on
+open. A new kind of credential goes in that check. A new connection transport needs a decision on
+whether its peer can be a proxy (`ProxyPeer`).
