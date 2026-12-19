@@ -184,6 +184,7 @@ import { DaemonPasswordStore } from "./auth/daemon-password-store.js";
 import { isOwnerSocket } from "./owner-ipc.js";
 import { resolveSessionAdmission } from "./session-admission-auth.js";
 import { loadPasswordPermissions, restrictPasswordAdmission } from "./password-permissions.js";
+import { ProxyPrincipals } from "./proxy-principals.js";
 import {
   WebSocketRuntimeMetricsWindow,
   type WebSocketRuntimeCounters,
@@ -232,7 +233,8 @@ export type SessionAuthMethod =
   | "unprotected"
   | "header_bearer"
   | "hub"
-  | "plugin";
+  | "plugin"
+  | "proxy";
 
 export interface SessionAdmission {
   principalId: string;
@@ -270,6 +272,8 @@ interface WebSocketConnectionIdentity {
   clientId?: string;
   sessionId?: string;
   appVersion?: string;
+  // The login that a trusted proxy put in the principal header (ProxyPrincipals).
+  proxyLogin?: string;
 }
 
 interface WebSocketServerConfig {
@@ -824,6 +828,7 @@ export class VoiceAssistantWebSocketServer {
   }
   private readonly passwordStore: DaemonPasswordStore;
   private readonly passwordPermissions: readonly DaemonPermission[] | null;
+  private readonly proxyPrincipals: ProxyPrincipals | null;
   private readonly worktreesRoot: string | undefined;
   private readonly daemonConfigStore: DaemonConfigStore;
   private readonly pushNotifications: PushNotifications;
@@ -1137,6 +1142,7 @@ export class VoiceAssistantWebSocketServer {
     });
     this.passwordStore = this.resolvePasswordStore(auth, daemonConfigStore);
     this.passwordPermissions = loadPasswordPermissions(this.logger);
+    this.proxyPrincipals = ProxyPrincipals.fromEnv(this.logger);
     this.daemonConfigStore = daemonConfigStore;
     this.unsubscribePasswordChange = this.bindPasswordReloadListener();
     this.mcpBaseUrl = mcpBaseUrl;
@@ -1362,7 +1368,7 @@ export class VoiceAssistantWebSocketServer {
       let preAdmitted: SessionAdmission | null = null;
       if (isOwnerSocket(request.socket)) {
         preAdmitted = { ...OWNER_SESSION_ADMISSION, authMethod: "local_credential" };
-      } else if (password && hasHeaderCredential) {
+      } else if (password && hasHeaderCredential && !(await this.hasProxyAdmission(request))) {
         const requestMetadata = extractSocketRequestMetadata(request);
         const verification = await this.passwordStore.verify(token);
         if (!verification.ok) {
@@ -1941,6 +1947,14 @@ export class VoiceAssistantWebSocketServer {
       this.socketLocalEndpoints.set(ws, requestMetadata.localEndpoint);
     this.socketIdentities.set(ws, identity);
     const connectionLogger = this.logger.child(toConnectionLogFields(identity));
+    // The callers that pass a request pause the socket, so frames wait for this lookup.
+    if (this.proxyPrincipals?.readLogin(request) !== undefined) {
+      identity.proxyLogin = await this.proxyPrincipals.trustedLogin(
+        request,
+        identity,
+        connectionLogger,
+      );
+    }
 
     const pending: PendingConnection = {
       connectionLogger,
@@ -2450,6 +2464,8 @@ export class VoiceAssistantWebSocketServer {
     pending: PendingConnection,
   ): Promise<boolean> {
     if (pending.admission) return true;
+    const proxyResult = await this.admitProxyHello(ws, message, pending);
+    if (proxyResult !== null) return proxyResult;
     try {
       const versionBefore = this.passwordStore.getVersion();
       const resolved = await resolveSessionAdmission({
@@ -2496,6 +2512,49 @@ export class VoiceAssistantWebSocketServer {
       }
       return false;
     }
+  }
+
+  /**
+   * A trusted proxy login with permissions wins over a hello credential, which is then ignored: one
+   * identity gives the permissions of the connection. A login without permissions goes to the
+   * password check, as a connection without a login does. Returns null to defer to that check.
+   */
+  private async admitProxyHello(
+    ws: WebSocketLike,
+    message: WSHelloMessage,
+    pending: PendingConnection,
+  ): Promise<boolean | null> {
+    const proxyLogin = pending.identity.proxyLogin;
+    if (proxyLogin === undefined || !this.proxyPrincipals) return null;
+    const admission = this.proxyPrincipals.admission(proxyLogin);
+    if (admission) {
+      pending.connectionLogger.info(
+        { principalId: admission.principalId, permissions: admission.permissions },
+        "Admitted proxy principal",
+      );
+      pending.admission = admission;
+      return true;
+    }
+    if (message.auth) return null;
+    pending.connectionLogger.warn({ proxyLogin }, "Rejected hello from unknown proxy principal");
+    this.clearPendingConnection(ws);
+    await this.rejectHello(ws, message, {
+      reason: "password_required",
+      accepts: ["password"],
+      message: `Login ${proxyLogin} has no permissions on this daemon`,
+    });
+    return false;
+  }
+
+  /** True when a trusted proxy sent a login with permissions, so its bearer is not checked. */
+  private async hasProxyAdmission(request: IncomingMessage): Promise<boolean> {
+    if (!this.proxyPrincipals) return false;
+    const peer = createWebSocketConnectionIdentity(
+      extractSocketRequestMetadata(request),
+      undefined,
+    );
+    const login = await this.proxyPrincipals.trustedLogin(request, peer, this.logger);
+    return login !== undefined && this.proxyPrincipals.admission(login) !== null;
   }
 
   private closeThrottledHello(ws: WebSocketLike): void {
