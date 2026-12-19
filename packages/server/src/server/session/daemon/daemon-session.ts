@@ -16,6 +16,7 @@ import {
   type DaemonWebSocketRuntimeDiagnosticSnapshot,
 } from "./diagnostics.js";
 import { DaemonSelfUpdateSessionController } from "./daemon-self-update-session-controller.js";
+import { provisionedInstallUpdater } from "./provisioned-install-updater.js";
 import type { ManagedAgent } from "../../agent/agent-manager.js";
 import type { PersistedProjectRecord, PersistedWorkspaceRecord } from "../../workspace-registry.js";
 import type { HubRelationshipManagement } from "../../hub/relationship-controller.js";
@@ -151,6 +152,7 @@ export class DaemonSession {
       emit: (msg) => this.host.emit(msg),
       emitLifecycleIntent: (intent) => this.host.emitLifecycleIntent(intent),
       sessionLogger: this.logger,
+      updater: provisionedInstallUpdater,
     });
   }
 
