@@ -42,6 +42,7 @@ jobs:
           BASE: ${{ steps.version.outputs.base }}
         run: |
           set -euo pipefail
+          git fetch --no-tags https://github.com/getpaseo/paseo "+refs/tags/$BASE:refs/tags/$BASE"
           {
             echo "Base: $BASE"
             echo
