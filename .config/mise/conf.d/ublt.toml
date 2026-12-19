@@ -1,0 +1,40 @@
+# Fork-owned mise config. Upstream owns .mise.toml and .tool-versions. Docs: the home-lab repo, docs/reference/paseo-fork.org.
+
+[settings]
+# Toolchains of the native apps. The fork builds only the daemon.
+disable_tools = ["android-sdk", "java", "rust"]
+
+[vars]
+# The workspaces of the daemon and the web UI. Desktop, website, mobile-only packages are left out.
+ublt_workspaces = "-w @getpaseo/protocol -w @getpaseo/highlight -w @getpaseo/plugin -w @getpaseo/client -w @getpaseo/relay -w @getpaseo/server -w @getpaseo/cli -w @getpaseo/builtin-plugins -w @getpaseo/app"
+
+[tasks."ublt:install"]
+description = "Install dependencies, without the Electron and ONNX runtime downloads"
+run = "ublt/scripts/install.sh"
+
+[tasks."ublt:build"]
+description = "Build the daemon and its workspace dependencies, without the web UI"
+run = ["npm run build:server-deps", "npm run build:lib -w @getpaseo/server"]
+
+[tasks."ublt:typecheck"]
+description = "Typecheck the daemon and web UI workspaces (needs ublt:build once)"
+run = "npm run typecheck {{vars.ublt_workspaces}}"
+
+[tasks."ublt:test"]
+description = "Run server vitest without the caller's PASEO_* env, with args such as a path filter"
+run = "ublt/scripts/test.sh"
+
+[tasks."ublt:pack"]
+description = "Pack the release tarballs: ublt:pack OUT_DIR [VERSION]"
+run = "ublt/scripts/pack.sh"
+
+[tasks."ublt:changes"]
+description = "List fork commits since the upstream base tag, with their X-Fork-Change ids"
+run = '''
+base=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' ublt)
+git log --reverse --format='%(trailers:key=X-Fork-Change,valueonly,separator=%x2C) %h %s' "$base..ublt"
+'''
+
+[tasks."ublt:disable-upstream-workflows"]
+description = "Disable the origin repo's upstream workflows, keeping ublt-*"
+run = "ublt/scripts/disable-upstream-workflows.sh"

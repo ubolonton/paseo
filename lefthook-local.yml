@@ -1,0 +1,5 @@
+# Fork-owned override of lefthook.yml, merged by job name. Docs: the home-lab repo, docs/reference/paseo-fork.org.
+pre-commit:
+  jobs:
+    - name: typecheck
+      run: mise run ublt:typecheck
