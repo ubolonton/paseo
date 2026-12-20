@@ -9,6 +9,7 @@ What a change does for users is in its feature doc. `mise run ublt:changes` list
 | `no-self-update`       | [features/no-self-update.md](features/no-self-update.md)             | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
 | `password-permissions` | [features/password-permissions.md](features/password-permissions.md) | `websocket-server.ts`                                                                  |
 | `proxy-principals`     | [features/proxy-principals.md](features/proxy-principals.md)         | `websocket-server.ts`                                                                  |
+| `plugin-permissions`   | [features/plugin-permissions.md](features/plugin-permissions.md)     | `plugins/plugin-process-protocol.ts`                                                   |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -53,3 +54,14 @@ A new admission path that skips them also skips the header. A login without perm
 `resolveHello` when the client brings any credential: `hello.auth`, `hello.device`, or a password on
 open. A new kind of credential goes in that check. A new connection transport needs a decision on
 whether its peer can be a proxy (`ProxyPeer`).
+
+### plugin-permissions
+
+Upstream gates the catalog on `daemon.read` and checks each plugin RPC and subscription against the
+permissions it declares (`defineRpc` `permissions`). The fork changes only the default for one that
+declares none: `DEFAULT_PLUGIN_RPC_PERMISSIONS` in `plugins/plugin-process-protocol.ts`. Check:
+
+- The `plugin.catalog.get.*` rows still admit `daemon.read`. If upstream narrows them, restore the
+  fork row.
+- A new place that falls back to `daemon.manage` for an undeclared RPC must use the constant.
+- If upstream changes the default to a non-management permission, drop this change.

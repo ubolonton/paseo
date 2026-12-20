@@ -46,8 +46,12 @@ import {
   type AuthSource,
 } from "@getpaseo/protocol/messages";
 
-/** Internal default permission for plugin RPCs and subscriptions that omit `permissions`. */
-export const DEFAULT_PLUGIN_RPC_PERMISSIONS: readonly DaemonPermission[] = ["daemon.manage"];
+/**
+ * Internal default permission for plugin RPCs and subscriptions that omit `permissions`. The ublt
+ * fork uses workspace.write, not daemon.manage: a workspace.write holder can already run any code
+ * through an agent (ublt/features/plugin-permissions.md).
+ */
+export const DEFAULT_PLUGIN_RPC_PERMISSIONS: readonly DaemonPermission[] = ["workspace.write"];
 
 /** Normalizes a contract's optional `permissions` declaration into a non-empty deduplicated list. */
 export function normalizeContractPermissions(
