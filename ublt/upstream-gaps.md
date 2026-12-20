@@ -72,3 +72,22 @@ Each entry feeds a later upstream proposal. Paths are at upstream `v0.22.0`.
 - **Cause**: `packages/server/src/server/authorization/operation-permissions.ts:167`, `:177-178`.
 - **Workaround**: give the session `daemon.manage`.
 - **Fix**: fork [plugin-permissions](features/plugin-permissions.md).
+
+## Children inherit the daemon's settings, password included
+
+- **Problem**: each agent, terminal, workspace script and command gets the daemon's settings in its
+  environment, `PASEO_PASSWORD` included. A daemon configured by a systemd `EnvironmentFile` gives
+  the password to every agent.
+- **Cause**: the child env builder copies the daemon env and removes only runtime control and
+  desktop keys (`packages/server/src/server/paseo-env.ts:135`). Upstream has the settings list
+  (`packages/server/src/server/config-environment.ts:5`), but uses it only for CLI-managed daemon
+  launches (`config-environment.ts:89`). `PASEO_SERVER_ID` is not in it
+  (`packages/server/src/server/server-id.ts:44`). The OMP MCP bridge does not use the builder
+  (`packages/server/src/server/agent/providers/omp/agent.ts:2838`). Plugin servers get the whole
+  daemon env (`packages/server/src/server/plugins/runtime.ts:337`).
+- **Workaround**: keep the password out of env (`paseo daemon set-password`, a bcrypt hash in
+  `config.json`). Other settings still leak.
+- **Fix**: fork [child-env-hygiene](features/child-env-hygiene.md). Upstream proposal: strip
+  `DAEMON_SETTING_ENV_KEYS` in `buildExternalProcessEnv`, add `PASEO_SERVER_ID` to the list. Move
+  the list to a file with no imports (fork `daemon-setting-env-keys.ts`), so `paseo-env.ts` can
+  import it with no cycle. Then the fork diff for the move disappears.
