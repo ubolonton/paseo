@@ -138,6 +138,10 @@ import { openDaemonDatabase, type DaemonDatabase } from "./database/index.js";
 import { creationStoreSchema } from "./creation/index.js";
 import { messageReceiptsSchema } from "./message-receipts/index.js";
 import { AgentStorage, agentStorageSchema } from "./agent/agent-storage.js";
+import {
+  installClaudeAiTitle,
+  loadClaudeAiTitleEnabled,
+} from "./agent/providers/claude/claude-ai-title.js";
 import { createAgentMcpServer, createPaseoMcpServer } from "./agent/mcp-server.js";
 import { AccessService, accessSchema } from "./access/index.js";
 import { mcpServerSchema, PaseoMcpServer } from "./mcp-server/index.js";
@@ -1365,6 +1369,8 @@ async function assemblePaseoDaemon({
     agentManager,
     providerSnapshotManager,
   });
+  if (loadClaudeAiTitleEnabled(logger))
+    installClaudeAiTitle({ agentManager, agentStorage, logger });
   const runningAgentCwdById = new Map<string, string>();
   const unsubscribeRunningAgentInvalidation = agentManager.subscribe((event) => {
     if (event.type === "agent_removed") {
