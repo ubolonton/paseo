@@ -6983,6 +6983,11 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
+  /** Fork change claude-ai-title: see `claude-ai-title.ts`. */
+  async resolveTranscriptPath(): Promise<string | null> {
+    return this.claudeSessionId ? this.resolveHistoryPath(this.claudeSessionId) : null;
+  }
+
   private async resolveHistoryPath(sessionId: string): Promise<string | null> {
     const cwd = this.config.cwd;
     if (!cwd) return null;

@@ -3,14 +3,15 @@
 For maintainers: what each `X-Fork-Change` id edits in upstream files, and what to check on a rebase.
 What a change does for users is in its feature doc. `mise run ublt:changes` lists the commits.
 
-| Id                      | Feature doc                                                            | Upstream files edited                                                                  |
-| ----------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `fork-meta`             | none                                                                   | none                                                                                   |
-| `no-self-update`        | [features/no-self-update.md](features/no-self-update.md)               | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
-| `password-permissions`  | [features/password-permissions.md](features/password-permissions.md)   | `websocket-server.ts`                                                                  |
-| `proxy-principals`      | [features/proxy-principals.md](features/proxy-principals.md)           | `websocket-server.ts`                                                                  |
-| `plugin-permissions`    | [features/plugin-permissions.md](features/plugin-permissions.md)       | `authorization/operation-permissions.ts`, `session.ts`                                 |
-| `default-agent-profile` | [features/default-agent-profile.md](features/default-agent-profile.md) | `plugins/builtin/index.ts`                                                             |
+| Id                      | Feature doc                                                            | Upstream files edited                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `fork-meta`             | none                                                                   | none                                                                                                        |
+| `no-self-update`        | [features/no-self-update.md](features/no-self-update.md)               | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts`                      |
+| `password-permissions`  | [features/password-permissions.md](features/password-permissions.md)   | `websocket-server.ts`                                                                                       |
+| `proxy-principals`      | [features/proxy-principals.md](features/proxy-principals.md)           | `websocket-server.ts`                                                                                       |
+| `plugin-permissions`    | [features/plugin-permissions.md](features/plugin-permissions.md)       | `authorization/operation-permissions.ts`, `session.ts`                                                      |
+| `default-agent-profile` | [features/default-agent-profile.md](features/default-agent-profile.md) | `plugins/builtin/index.ts`                                                                                  |
+| `claude-ai-title`       | [features/claude-ai-title.md](features/claude-ai-title.md)             | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -67,3 +68,19 @@ The plugin is in `plugins/default-agent-profile/`. It depends on the app's compo
   keeps a user-set field when it resolves (`userModified`).
 - Composer items still mount on a phone only in the overflow sheet. If upstream mounts them always,
   remove the limitation from the feature doc.
+
+### claude-ai-title
+
+The code is in `agent/providers/claude/claude-ai-title.ts`. `bootstrap.ts` installs it after the
+`AgentManager`. `ClaudeAgentSession.resolveTranscriptPath` in `agent.ts` gives it the transcript.
+The method is an optional `AgentSession` member in `agent-sdk-types.ts`, because live agents hold
+the `wrapSessionProvider` object of `provider-registry.ts`, which forwards only `AgentSession`
+members. Check:
+
+- Upstream still names agents from the first prompt with `resolveCreateAgentTitles`. If upstream
+  starts to record whether a title is explicit, use that and remove the title comparison.
+- If upstream adopts `ai-title` or a live `/rename` itself, drop this change.
+- Claude Code still writes `ai-title` and `custom-title` records after each turn, and no `ai-title`
+  after a `/rename`. Check a fresh transcript.
+- `turn_completed` is still an `agent_stream` event of `AgentManager.subscribe`, and
+  `AgentManager.setTitle` still persists and emits the title to clients.

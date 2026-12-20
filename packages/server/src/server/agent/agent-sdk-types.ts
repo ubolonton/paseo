@@ -949,6 +949,8 @@ export interface AgentSession {
   tryHandleOutOfBand?(prompt: AgentPromptInput): {
     run(ctx: { emit: (event: AgentStreamEvent) => void }): Promise<void>;
   } | null;
+  /** Fork change claude-ai-title: the provider's transcript file, or null before it is known. */
+  resolveTranscriptPath?(): Promise<string | null>;
 }
 
 export type FetchCatalogOptions = { providerOptions?: ProviderOptions } & (
