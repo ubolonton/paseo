@@ -1,0 +1,74 @@
+# Upstream gaps
+
+Problems in upstream Paseo (missing features, misfeatures) that the fork works around or must leave.
+Each entry feeds a later upstream proposal. Paths are at upstream `v0.22.0`.
+
+## New Agent ignores agent profiles
+
+- **Problem**: the New Agent form starts from the last provider settings used on the client. A
+  choice such as `bypassPermissions` on one host carries to all hosts.
+- **Cause**: the client keeps one preferences record for all hosts, in
+  `@paseo:create-agent-preferences` (`packages/app/src/create-agent-preferences/storage.ts:9`). The
+  record has no host key (`packages/app/src/create-agent-preferences/preferences.ts:65`).
+- **Workaround**: none upstream.
+- **Fix**: fork [default-agent-profile](features/default-agent-profile.md) (builtin plugin).
+  Upstream proposal: a default profile in the form.
+
+## Each client approves the same plugin once per host
+
+- **Problem**: each client asks once per host before it runs a plugin's client code. The same
+  builtin on N hosts asks N times on each client. Until the user approves, the plugin does nothing.
+- **Cause**: the app keeps each decision per host and plugin id, in
+  `@paseo:plugin-execution-approvals` (`packages/app/src/plugins/execution-approval/storage.ts:4`,
+  `packages/app/src/plugins/execution-approval/store.ts:36`). It does not compare bundles.
+- **Workaround**: Settings → General → "Run plugins without asking"
+  (`packages/app/src/i18n/resources/en.ts:3175`). Set it once per client; it applies to all hosts
+  (`storage.ts:5`). Risk: each connected host can then run plugin code in that client with no
+  prompt.
+- **Fix**: upstream only.
+
+## Composer items render only on their own host
+
+- **Problem**: a plugin must be on each host to change that host's New Agent form.
+- **Cause**: the app shows composer items only from the composer's own host
+  (`packages/app/src/plugins/composer-items/index.tsx:23`). The SDK reaches the New Agent form only
+  from a composer item (`useComposer`, `packages/plugin/src/client/composer.tsx:93`). `useComposers`
+  (`composer.tsx:135`) finds only running agents (`composer.tsx:103-109`). A theme or DOM change
+  reaches all hosts, but cannot change the form's state.
+- **Workaround**: install the plugin on each host.
+- **Fix**: upstream opt-in for composer items from all hosts. It needs a change to the item filter,
+  item host props (serving host and composer host), the approval prompt text, and a flag on
+  `addComposerItem` (`packages/plugin/src/client/contracts.ts:397`). The fork cannot ship it: it
+  ships no client.
+
+## "Set up worktree scripts" notice cannot be turned off
+
+- **Problem**: the sidebar shows "Set up worktree scripts" for each project without
+  `worktree.setup`. A user must dismiss it on each client, host and project.
+- **Cause**: the app shows it when `read_project_config` returns no `worktree.setup` commands
+  (`packages/app/src/components/worktree-setup-callout-policy.ts:50`). The dismissal key holds the
+  host and project (`worktree-setup-callout-policy.ts:57`), and the client keeps it. Plugins cannot
+  hide it. A daemon override of the answer is not safe: the Project settings screen reads it with the
+  same query key `["project-config", serverId, repoRoot]`
+  (`packages/app/src/components/worktree-setup-callout-source.tsx:35`,
+  `packages/app/src/screens/project-settings-screen.tsx:275`), and its save writes it back to
+  `paseo.json` (`project-settings-screen.tsx:597`).
+- **Workaround**: a real `worktree.setup` in each repo's `paseo.json`.
+- **Fix**: upstream setting.
+
+## Agent titles ignore Claude Code's `ai-title`
+
+- **Problem**: an agent's title is the first line of its first prompt, cut at 60 characters.
+- **Cause**: `packages/server/src/server/agent/create-agent-title.ts:4`. Claude Code's `ai-title` is
+  ignored for live agents since upstream #1563
+  (`packages/server/src/server/agent/providers/claude/agent.ts:2190`).
+- **Workaround**: rename the agent.
+- **Fix**: fork [claude-ai-title](features/claude-ai-title.md) (commit `facf505cb`, opt-in
+  `PASEO_UBLT_CLAUDE_AI_TITLE`).
+
+## Plugin UI and plugin RPC need `daemon.manage`
+
+- **Problem**: a session without `daemon.manage` cannot load plugin client parts or call plugin RPC.
+- **Cause**: `packages/server/src/server/authorization/operation-permissions.ts:167`, `:177-178`.
+- **Workaround**: give the session `daemon.manage`.
+- **Fix**: fork [plugin-permissions](features/plugin-permissions.md).

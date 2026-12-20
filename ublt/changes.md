@@ -2,6 +2,7 @@
 
 For maintainers: what each `X-Fork-Change` id edits in upstream files, and what to check on a rebase.
 What a change does for users is in its feature doc. `mise run ublt:changes` lists the commits.
+Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 
 | Id                      | Feature doc                                                            | Upstream files edited                                                                                       |
 | ----------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
