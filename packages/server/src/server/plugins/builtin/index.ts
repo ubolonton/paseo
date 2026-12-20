@@ -9,6 +9,7 @@ export const builtinPlugins = [
   "codex-usage-source",
   "copilot-usage-source",
   "cursor-usage-source",
+  "default-agent-profile",
   "fx-provider",
   "goose-provider",
   "grok-usage-source",

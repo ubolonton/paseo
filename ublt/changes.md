@@ -3,13 +3,14 @@
 For maintainers: what each `X-Fork-Change` id edits in upstream files, and what to check on a rebase.
 What a change does for users is in its feature doc. `mise run ublt:changes` lists the commits.
 
-| Id                     | Feature doc                                                          | Upstream files edited                                                                  |
-| ---------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `fork-meta`            | none                                                                 | none                                                                                   |
-| `no-self-update`       | [features/no-self-update.md](features/no-self-update.md)             | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
-| `password-permissions` | [features/password-permissions.md](features/password-permissions.md) | `websocket-server.ts`                                                                  |
-| `proxy-principals`     | [features/proxy-principals.md](features/proxy-principals.md)         | `websocket-server.ts`                                                                  |
-| `plugin-permissions`   | [features/plugin-permissions.md](features/plugin-permissions.md)     | `authorization/operation-permissions.ts`, `session.ts`                                 |
+| Id                      | Feature doc                                                            | Upstream files edited                                                                  |
+| ----------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `fork-meta`             | none                                                                   | none                                                                                   |
+| `no-self-update`        | [features/no-self-update.md](features/no-self-update.md)               | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
+| `password-permissions`  | [features/password-permissions.md](features/password-permissions.md)   | `websocket-server.ts`                                                                  |
+| `proxy-principals`      | [features/proxy-principals.md](features/proxy-principals.md)           | `websocket-server.ts`                                                                  |
+| `plugin-permissions`    | [features/plugin-permissions.md](features/plugin-permissions.md)       | `authorization/operation-permissions.ts`, `session.ts`                                 |
+| `default-agent-profile` | [features/default-agent-profile.md](features/default-agent-profile.md) | `plugins/builtin/index.ts`                                                             |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -54,3 +55,15 @@ can be a proxy (`ProxyPeer`).
   lost. It must check the same permission as the `plugin.rpc.*` rows.
 - Upstream tests named "losing daemon.manage ..." in `session.test.ts` drop to `daemon.read` only,
   so they still pass. Their names are now inexact.
+
+### default-agent-profile
+
+The plugin is in `plugins/default-agent-profile/`. It depends on the app's composer item contract
+(`docs/plugins.md`, "Contribute composer items"). Check:
+
+- `useAgentFormState` still resets the form from saved preferences in a parent effect on a host
+  change. The item waits one task for it.
+- `setProvider` on a draft still rejects while the provider is not selectable, and the form still
+  keeps a user-set field when it resolves (`userModified`).
+- Composer items still mount on a phone only in the overflow sheet. If upstream mounts them always,
+  remove the limitation from the feature doc.
