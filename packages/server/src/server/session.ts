@@ -3177,7 +3177,7 @@ export class Session {
         );
     }
     // Binary plugin events skip the outbound permission check, so revocation ends the streams.
-    if (!this.authorization.allowsPermission("daemon.manage")) {
+    if (!this.authorization.allowsPermission("workspace.write")) {
       void this.delivery
         .releaseFamily("plugin-rpc")
         .catch((error) =>

@@ -9,6 +9,7 @@ What a change does for users is in its feature doc. `mise run ublt:changes` list
 | `no-self-update`       | [features/no-self-update.md](features/no-self-update.md)             | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts` |
 | `password-permissions` | [features/password-permissions.md](features/password-permissions.md) | `websocket-server.ts`                                                                  |
 | `proxy-principals`     | [features/proxy-principals.md](features/proxy-principals.md)         | `websocket-server.ts`                                                                  |
+| `plugin-permissions`   | [features/plugin-permissions.md](features/plugin-permissions.md)     | `authorization/operation-permissions.ts`, `session.ts`                                 |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -44,3 +45,12 @@ A new `SessionAuthMethod` that the password admits must go in `PASSWORD_AUTH_MET
 The header is read in `attachSocket` and used in `admitPendingHello`. A new admission path that
 skips them also skips the header. A new connection transport needs a decision on whether its peer
 can be a proxy (`ProxyPeer`).
+
+### plugin-permissions
+
+- `operation-permissions.ts`: only the `plugin.catalog.get.*` and `plugin.rpc.*` rows change. A new
+  `plugin.*` operation stays `daemon.manage` unless it only uses a plugin.
+- `session.ts` `setPermissions` releases the `plugin-rpc` delivery family when `workspace.write` is
+  lost. It must check the same permission as the `plugin.rpc.*` rows.
+- Upstream tests named "losing daemon.manage ..." in `session.test.ts` drop to `daemon.read` only,
+  so they still pass. Their names are now inexact.
