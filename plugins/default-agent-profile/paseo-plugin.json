@@ -1,0 +1,5 @@
+{
+  "id": "default-agent-profile",
+  "name": "Default agent profile",
+  "requirements": { "paseo": ">=0.17.0" }
+}
