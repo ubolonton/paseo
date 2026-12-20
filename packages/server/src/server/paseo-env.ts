@@ -1,4 +1,5 @@
 import path from "node:path";
+import { withoutDaemonSettingEnv } from "./child-env-hygiene.js";
 
 const PASEO_NODE_ENV = "PASEO_NODE_ENV";
 const ELECTRON_RUN_AS_NODE = "ELECTRON_RUN_AS_NODE";
@@ -132,7 +133,7 @@ function buildExternalProcessEnv(
   baseEnv: ProcessEnvRecord,
   overlays: ProcessEnvRecord[],
 ): ExternalProcessEnv {
-  const sanitized = Object.assign({}, baseEnv, ...overlays);
+  const sanitized = Object.assign(withoutDaemonSettingEnv(baseEnv), ...overlays);
   for (const key of RUNTIME_CONTROL_ENV_KEYS) {
     delete sanitized[key];
   }
@@ -169,13 +170,16 @@ export function createExternalCommandProcessEnv(
 // come back from the daemon's own process.env.
 export function buildSelfNodeCommand(
   args: string[],
-  baseEnv: ProcessEnvRecord = process.env,
+  baseEnv?: ProcessEnvRecord,
 ): {
   command: string;
   args: string[];
   env: ExternalProcessEnv;
 } {
-  const env = buildExternalProcessEnv(baseEnv, []);
+  // A given baseEnv is a built child env: keep the daemon settings that its overlays set again.
+  const env = baseEnv
+    ? buildExternalProcessEnv({}, [baseEnv])
+    : buildExternalProcessEnv(process.env, []);
   env[ELECTRON_RUN_AS_NODE] = "1";
   return {
     command: process.execPath,

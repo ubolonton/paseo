@@ -13,6 +13,7 @@ Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 | `plugin-permissions`    | [features/plugin-permissions.md](features/plugin-permissions.md)       | `authorization/operation-permissions.ts`, `session.ts`                                                      |
 | `default-agent-profile` | [features/default-agent-profile.md](features/default-agent-profile.md) | `plugins/builtin/index.ts`                                                                                  |
 | `claude-ai-title`       | [features/claude-ai-title.md](features/claude-ai-title.md)             | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
+| `child-env-hygiene`     | [features/child-env-hygiene.md](features/child-env-hygiene.md)         | `paseo-env.ts`, `agent/providers/omp/agent.ts`, `config-environment.ts`                                     |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -85,3 +86,25 @@ members. Check:
   after a `/rename`. Check a fresh transcript.
 - `turn_completed` is still an `agent_stream` event of `AgentManager.subscribe`, and
   `AgentManager.setTitle` still persists and emits the title to clients.
+
+### child-env-hygiene
+
+`DAEMON_SETTING_ENV_KEYS` moved verbatim from `config-environment.ts` to the new file
+`daemon-setting-env-keys.ts`, which has no imports. `config-environment.ts` imports and re-exports
+it. `child-env-hygiene.ts` imports the new file: importing `config-environment.ts` makes the cycle
+`paseo-env.ts` → `child-env-hygiene.ts` → `config-environment.ts` → `paseo-env.ts`, and puts
+`config-environment.ts` in the app's typecheck, which rejects it. Fork settings go by their
+`PASEO_UBLT_` prefix.
+`paseo-env.ts` removes them from the base env in `buildExternalProcessEnv`, before the overlays,
+so an overlay can set a key again.
+`buildSelfNodeCommand` passes a given `baseEnv` as an overlay, so the Claude self-node launch keeps
+such a key. The OMP MCP bridge env uses `createProviderEnv`, as the OpenCode one. Check:
+
+- When upstream edits the list in `config-environment.ts`, move the edit into
+  `daemon-setting-env-keys.ts`. If upstream adds `PASEO_SERVER_ID` to the list, remove `UPSTREAM_UNLISTED_SETTING_ENV_KEYS`.
+- If upstream strips the settings itself, drop this change.
+- Find new child spawns that skip the builders with
+  `rg 'process\.env' packages/server/src -g '!*.test.ts'`. Plugin servers, the plugin compiler,
+  the speech worker and the process launcher helper are internal and still inherit everything.
+- The CLI in an agent still reaches the local daemon by `PASEO_HOME` and the owner socket, with no
+  `PASEO_PASSWORD` (`packages/cli/src/utils/client.ts`, `connectSelectedDaemon`).

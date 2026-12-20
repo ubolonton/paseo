@@ -2835,7 +2835,7 @@ export class OmpAgentClient implements AgentClient {
       servers: config.mcpServers,
       cwd: config.cwd,
       logger: this.logger,
-      env: { ...process.env, ...this.runtimeSettings?.env, ...launch.env },
+      env: createProviderEnv({ runtimeSettings: this.runtimeSettings, overlays: [launch.env] }),
       wrap: launch.wrap,
     });
     const router = new OmpHostToolRouter({ runtimeSession, catalog, bridge, logger: this.logger });

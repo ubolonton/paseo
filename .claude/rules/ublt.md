@@ -12,6 +12,8 @@ UI. Requirements and operator docs live in the home-lab repo (`docs/reference/pa
   every rebase.
 - Use the `ublt:*` mise tasks, not the root npm scripts, which build every app. Run `ublt:build`
   after an install or a rebase, because the typecheck needs it.
+- Give each env var that only the fork reads the prefix `PASEO_UBLT_`. `child-env-hygiene` removes
+  them from child environments by this prefix.
 - Own Paseo plugins are builtins in `plugins/`, with no new npm dependencies.
 - To rebase onto a new upstream release, use the `ublt-rebase` skill.
 - When you finish, report the commits (`mise run ublt:changes`) and the test results.
