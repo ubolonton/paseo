@@ -186,6 +186,11 @@ import { resolveSessionAdmission } from "./session-admission-auth.js";
 import { loadPasswordPermissions, restrictPasswordAdmission } from "./password-permissions.js";
 import { ProxyPrincipals } from "./proxy-principals.js";
 import {
+  logConnectionRejection,
+  loggingUpgradeCallback,
+  logUpgradeRejection,
+} from "./connection-rejection-log.js";
+import {
   WebSocketRuntimeMetricsWindow,
   type WebSocketRuntimeCounters,
   type WebSocketRuntimeDiagnosticSnapshot,
@@ -1269,7 +1274,7 @@ export class VoiceAssistantWebSocketServer {
           req,
           wsConfig.getAllowedOrigins?.() ?? wsConfig.allowedOrigins ?? new Set(),
           wsConfig.getHostnames?.() ?? wsConfig.hostnames,
-          callback,
+          loggingUpgradeCallback(this.logger, req, this.proxyPrincipals, callback),
         );
       },
     });
@@ -1377,6 +1382,7 @@ export class VoiceAssistantWebSocketServer {
               { ...requestMetadata, hasToken: true },
               "Throttled WebSocket connection due to password verification load",
             );
+            logUpgradeRejection(this.logger, request, this.proxyPrincipals, "throttled");
             ws.close(WS_CLOSE_TRY_AGAIN_LATER, "Too many password attempts");
             return;
           }
@@ -1385,6 +1391,7 @@ export class VoiceAssistantWebSocketServer {
             { ...requestMetadata, hasToken: true },
             "Rejected WebSocket connection with invalid daemon password",
           );
+          logUpgradeRejection(this.logger, request, this.proxyPrincipals, reason);
           ws.close(WS_CLOSE_DAEMON_AUTH_FAILED, reason);
           return;
         }
@@ -1396,6 +1403,7 @@ export class VoiceAssistantWebSocketServer {
             { ...requestMetadata, hasToken: true },
             "Rejected WebSocket connection after daemon password rotated during authentication",
           );
+          logUpgradeRejection(this.logger, request, this.proxyPrincipals, "password rotated");
           ws.close(WS_CLOSE_DAEMON_AUTH_FAILED, "Incorrect password");
           return;
         }
@@ -2557,7 +2565,18 @@ export class VoiceAssistantWebSocketServer {
     return login !== undefined && this.proxyPrincipals.admission(login) !== null;
   }
 
+  private logHelloRejection(ws: WebSocketLike, reason: string): void {
+    const identity = this.socketIdentities.get(ws);
+    logConnectionRejection(this.logger, {
+      stage: "hello",
+      remoteAddress: identity?.remoteAddress,
+      proxyLogin: identity?.proxyLogin,
+      reason,
+    });
+  }
+
   private closeThrottledHello(ws: WebSocketLike): void {
+    this.logHelloRejection(ws, "throttled");
     try {
       ws.close(WS_CLOSE_TRY_AGAIN_LATER, "Too many password attempts");
     } catch {
@@ -2570,6 +2589,7 @@ export class VoiceAssistantWebSocketServer {
     hello: WSHelloMessage,
     rejection: HelloRejectionSpec,
   ): Promise<void> {
+    this.logHelloRejection(ws, rejection.reason);
     const frame = formatHelloRejectedFrame(hello, rejection);
     if (frame) {
       try {
@@ -3081,6 +3101,10 @@ export class VoiceAssistantWebSocketServer {
         !this.shouldPreserveSessionOnPasswordChange(connection, options.exceptSessionId),
     );
 
+    this.logger.warn(
+      { sessions: evictedConnections.length, reason: options.closeReason },
+      "Evicting sessions after daemon password change",
+    );
     for (const connection of evictedConnections) {
       await this.evictConnectionAfterPasswordChange(connection, options.closeReason);
     }

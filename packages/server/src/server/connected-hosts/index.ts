@@ -30,6 +30,7 @@ import {
   type WSHelloMessage,
 } from "@getpaseo/protocol/messages";
 import { webSocketProxyAgent } from "../network/index.js";
+import { logConnectedHostError } from "./connected-host-auth-retry.js";
 
 function resolveNodeHostOs(platform: NodeJS.Platform): {
   platform: HelloClientPlatform;
@@ -382,6 +383,7 @@ export class ConnectedHosts {
           stopped = true;
           retry = this.scheduleAcceptanceRetry(row, attempts, transports);
         }
+        if (row.status === "error") logConnectedHostError(this.logger, row, client.helloRejection);
         this.changed();
         await client.close();
       }
@@ -406,9 +408,11 @@ export class ConnectedHosts {
           message: "Cannot reach host. Check the connection; retrying automatically.",
         };
         if (row.error.code === "authentication_failed") {
-          row.status = "error";
-          row.nextRetryAt = null;
-          client.setReconnectEnabled(false);
+          // The client stops after a hello rejection. The retry starts a new client, which has
+          // no stale rejection.
+          stopped = true;
+          retry = this.scheduleAcceptanceRetry(row, attempts, transports);
+          logConnectedHostError(this.logger, row, client.helloRejection);
           void client.close();
         } else if (state.failureCode === "ssh_authentication_failed") {
           row.error = {
@@ -435,9 +439,13 @@ export class ConnectedHosts {
     transports: DaemonTransportFactory,
   ): ReturnType<typeof setTimeout> {
     const delay = acceptanceRetryDelayMs(failures);
-    row.status = "offline";
+    row.status = row.error?.code === "authentication_failed" ? "error" : "offline";
     row.nextRetryAt = new Date(Date.now() + delay).toISOString();
-    const retry = setTimeout(() => this.start(row, { failures: failures + 1, transports }), delay);
+    const retry = setTimeout(() => {
+      // The new client's status listener ignores a row in "error".
+      row.status = "connecting";
+      this.start(row, { failures: failures + 1, transports });
+    }, delay);
     retry.unref();
     return retry;
   }
@@ -639,19 +647,15 @@ function acceptanceRetryDelayMs(failures: number): number {
   return Math.min(ACCEPTANCE_RETRY_BASE_MS * 2 ** failures, ACCEPTANCE_RETRY_MAX_MS);
 }
 
-const terminalFailures = new Set([
-  "server_id_mismatch",
-  "self_host",
-  "duplicate_host",
-  "authentication_failed",
-]);
+const terminalFailures = new Set(["server_id_mismatch", "self_host", "duplicate_host"]);
 
 function connectionFailure(error: unknown, authenticationFailed: boolean): HostSummary["error"] {
   if (error instanceof HostError) return { code: error.code, message: error.message };
   if (authenticationFailed)
     return {
       code: "authentication_failed",
-      message: "Host rejected the credentials. Replace the connection credentials.",
+      message:
+        "Host rejected the credentials. Check the connection credentials; retrying automatically.",
     };
   return null;
 }

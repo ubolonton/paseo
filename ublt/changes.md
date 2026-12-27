@@ -4,16 +4,17 @@ For maintainers: what each `X-Fork-Change` id edits in upstream files, and what 
 What a change does for users is in its feature doc. `mise run ublt:changes` lists the commits.
 Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 
-| Id                      | Feature doc                                                            | Upstream files edited                                                                                       |
-| ----------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `fork-meta`             | none                                                                   | none                                                                                                        |
-| `no-self-update`        | [features/no-self-update.md](features/no-self-update.md)               | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts`                      |
-| `password-permissions`  | [features/password-permissions.md](features/password-permissions.md)   | `websocket-server.ts`                                                                                       |
-| `proxy-principals`      | [features/proxy-principals.md](features/proxy-principals.md)           | `websocket-server.ts`                                                                                       |
-| `plugin-permissions`    | [features/plugin-permissions.md](features/plugin-permissions.md)       | `authorization/operation-permissions.ts`, `session.ts`                                                      |
-| `default-agent-profile` | [features/default-agent-profile.md](features/default-agent-profile.md) | `plugins/builtin/index.ts`                                                                                  |
-| `claude-ai-title`       | [features/claude-ai-title.md](features/claude-ai-title.md)             | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
-| `child-env-hygiene`     | [features/child-env-hygiene.md](features/child-env-hygiene.md)         | `paseo-env.ts`, `agent/providers/omp/agent.ts`, `config-environment.ts`                                     |
+| Id                          | Feature doc                                                                    | Upstream files edited                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `fork-meta`                 | none                                                                           | none                                                                                                        |
+| `no-self-update`            | [features/no-self-update.md](features/no-self-update.md)                       | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts`                      |
+| `password-permissions`      | [features/password-permissions.md](features/password-permissions.md)           | `websocket-server.ts`                                                                                       |
+| `proxy-principals`          | [features/proxy-principals.md](features/proxy-principals.md)                   | `websocket-server.ts`                                                                                       |
+| `plugin-permissions`        | [features/plugin-permissions.md](features/plugin-permissions.md)               | `authorization/operation-permissions.ts`, `session.ts`                                                      |
+| `default-agent-profile`     | [features/default-agent-profile.md](features/default-agent-profile.md)         | `plugins/builtin/index.ts`                                                                                  |
+| `claude-ai-title`           | [features/claude-ai-title.md](features/claude-ai-title.md)                     | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
+| `child-env-hygiene`         | [features/child-env-hygiene.md](features/child-env-hygiene.md)                 | `paseo-env.ts`, `agent/providers/omp/agent.ts`, `config-environment.ts`                                     |
+| `connected-host-auth-retry` | [features/connected-host-auth-retry.md](features/connected-host-auth-retry.md) | `connected-hosts/index.ts`, `connected-hosts/hosts.e2e.test.ts`, `websocket-server.ts`                      |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -108,3 +109,18 @@ such a key. The OMP MCP bridge env uses `createProviderEnv`, as the OpenCode one
   the speech worker and the process launcher helper are internal and still inherit everything.
 - The CLI in an agent still reaches the local daemon by `PASEO_HOME` and the owner socket, with no
   `PASEO_PASSWORD` (`packages/cli/src/utils/client.ts`, `connectSelectedDaemon`).
+
+### connected-host-auth-retry
+
+The retry is in `connected-hosts/index.ts`: `authentication_failed` left `terminalFailures`, the
+disconnect listener schedules `scheduleAcceptanceRetry` instead of `setReconnectEnabled(false)`, and
+the retry timer sets the row to `connecting`, because the new client's listener ignores a row in
+`error`. Log helpers are in `connected-hosts/connected-host-auth-retry.ts` and
+`connection-rejection-log.ts`. `websocket-server.ts` calls them in `verifyClient`,
+`attachAuthenticatedSocket`, `rejectHello` and `closeThrottledHello`, and logs the eviction in
+`evictSessionsAfterPasswordChange`. The upstream test "old capabilities fail ... authentication
+errors recover ..." expects `nextRetryAt` to be set. Check:
+
+- A new terminal failure code from upstream: decide if it is transient.
+- A new hello rejection path or auth close in `websocket-server.ts` that skips `rejectHello`.
+- If upstream retries authentication failures itself, drop this change.
