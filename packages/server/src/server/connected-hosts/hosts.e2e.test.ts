@@ -907,6 +907,7 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { once } from "node:events";
 import { hashSync } from "bcryptjs";
+import { DaemonPasswordStore } from "../auth/daemon-password-store.js";
 
 test("old capabilities fail before execution and authentication errors recover through credential replacement", async () => {
   const http = createServer();
@@ -973,7 +974,7 @@ test("old capabilities fail before execution and authentication errors recover t
     .toBe("authentication_failed");
   expect((await paseo.hosts.list()).hosts[0]).toMatchObject({
     status: "error",
-    nextRetryAt: null,
+    nextRetryAt: expect.any(String),
   });
   expect(JSON.stringify(await paseo.hosts.list())).not.toContain("wrong-password");
   await paseo.hosts.update(saved.registrationId, {
@@ -3517,3 +3518,29 @@ test(
     expect(parentPrompts).toHaveLength(1);
   },
 );
+
+test("a host link that fails authentication keeps retrying and comes online when the destination accepts it again", async () => {
+  const passwordStore = new DaemonPasswordStore({ initialHash: hashSync("fleet-password", 4) });
+  const b = await daemon({ auth: { passwordStore } });
+  const a = await daemon();
+  const { paseo } = await api(a);
+  await paseo.hosts.add({ connection: `tcp://127.0.0.1:${b.port}?password=fleet-password` });
+  await online(paseo);
+
+  // A password change on B evicts the link with an auth close, as a rejected reconnect does.
+  passwordStore.reloadFromPersisted(hashSync("other-password", 4));
+  await expect
+    .poll(async () => (await paseo.hosts.list()).hosts[0]!.error?.code, { timeout: 15000 })
+    .toBe("authentication_failed");
+  expect((await paseo.hosts.list()).hosts[0]).toMatchObject({
+    status: "error",
+    nextRetryAt: expect.any(String),
+  });
+
+  passwordStore.reloadFromPersisted(hashSync("fleet-password", 4));
+  expect((await online(paseo, 20000)).hosts[0]).toMatchObject({
+    serverId: b.daemon.getServerId(),
+    error: null,
+    nextRetryAt: null,
+  });
+});
