@@ -344,14 +344,16 @@ export default function contribute(server: PluginServerContext) {
     });
     const agentId = created.id;
 
-    // 2. Collaborator can read plugin catalog (daemon.read? No, Alice has workspace.read/write; check denial on default RPC).
+    // 2. ublt plugin-permissions: an RPC that declares no permissions needs workspace.write, which
+    // Alice holds.
     await expect(
       collaborator.invokePluginRpc("access-guard", "privileged-default", {}),
-    ).rejects.toMatchObject({ code: "access_denied" });
-    // Unknown RPC must also return access_denied to callers without daemon.manage.
+    ).resolves.toEqual({ ok: true });
+    // An unknown RPC returns access_denied only to callers without the default permission. Alice
+    // has it, so she learns that the RPC does not exist.
     await expect(
       collaborator.invokePluginRpc("access-guard", "does-not-exist", {}),
-    ).rejects.toMatchObject({ code: "access_denied" });
+    ).rejects.toMatchObject({ code: "handler_error" });
 
     // 3. No confused deputy + automatic caller attribution stamp through ctx.paseo.
     const aliceStatus = await collaborator.getAccessStatus();
@@ -540,14 +542,6 @@ export default function contribute(server: PluginServerContext) {
               sessionId: result.sessionId,
             }),
             account: expect.objectContaining({ id: aliceStatus.currentAccount.id, service: false }),
-          }),
-          expect.objectContaining({
-            hook: "access.denied.after",
-            event: expect.objectContaining({
-              operation: "plugin.rpc:access-guard.privileged-default",
-              requirement: { kind: "any_permission", permissions: ["daemon.manage"] },
-            }),
-            account: expect.objectContaining({ id: aliceStatus.currentAccount.id }),
           }),
           expect.objectContaining({
             hook: "access.denied.after",

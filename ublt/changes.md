@@ -9,7 +9,7 @@ Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 | `fork-meta`                 | none                                                                           | none                                                                                                        |
 | `no-self-update`            | [features/no-self-update.md](features/no-self-update.md)                       | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts`                      |
 | `tailnet-accounts`          | [features/tailnet-accounts.md](features/tailnet-accounts.md)                   | `websocket-server.ts`                                                                                       |
-| `plugin-permissions`        | [features/plugin-permissions.md](features/plugin-permissions.md)               | `plugins/plugin-process-protocol.ts`                                                                        |
+| `plugin-permissions`        | [features/plugin-permissions.md](features/plugin-permissions.md)               | `plugins/plugin-process-protocol.ts`, `plugins/plugin-access.e2e.test.ts`                                   |
 | `default-agent-profile`     | [features/default-agent-profile.md](features/default-agent-profile.md)         | `plugins/builtin/index.ts`                                                                                  |
 | `claude-ai-title`           | [features/claude-ai-title.md](features/claude-ai-title.md)                     | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
 | `child-env-hygiene`         | [features/child-env-hygiene.md](features/child-env-hygiene.md)                 | `paseo-env.ts`, `agent/providers/omp/agent.ts`, `config-environment.ts`                                     |
@@ -67,6 +67,9 @@ declares none: `DEFAULT_PLUGIN_RPC_PERMISSIONS` in `plugins/plugin-process-proto
 - The `plugin.catalog.get.*` rows still admit `daemon.read`. If upstream narrows them, restore the
   fork row.
 - A new place that falls back to `daemon.manage` for an undeclared RPC must use the constant.
+- `plugin-access.e2e.test.ts` expects Alice (`workspace.write`) to call the undeclared
+  `privileged-default` RPC, with no `access.denied.after` entry for it, and to get `handler_error`,
+  not `access_denied`, for an unknown RPC. If upstream edits that step, keep these.
 - If upstream changes the default to a non-management permission, drop this change.
 
 ### default-agent-profile
