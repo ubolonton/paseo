@@ -31,6 +31,7 @@ import {
 } from "@getpaseo/protocol/messages";
 import { webSocketProxyAgent } from "../network/index.js";
 import { logConnectedHostError } from "./connected-host-auth-retry.js";
+import { hostLinkDeviceAuth, withoutInvite } from "./host-link-device-key.js";
 
 function resolveNodeHostOs(platform: NodeJS.Platform): {
   platform: HelloClientPlatform;
@@ -302,6 +303,13 @@ export class ConnectedHosts {
         ...(hostOsName ? { osName: hostOsName } : {}),
       },
       hostLink: true,
+      ...hostLinkDeviceAuth({
+        home: this.home,
+        connection: row.connection,
+        selfLabel: this.self.label,
+        knownServerId: () => row.serverId,
+        onInviteConsumed: () => this.dropRedeemedInvite(row),
+      }),
     });
     const live: Live = {
       client,
@@ -432,6 +440,22 @@ export class ConnectedHosts {
       this.changed();
     });
     void client.connect().catch(() => {});
+  }
+  // An invite works once: a later client must not send it again.
+  private dropRedeemedInvite(row: Saved): void {
+    void this.mutate(async () => {
+      const connection = withoutInvite(row.connection);
+      if (connection === null || !this.rows.includes(row)) return;
+      await this.persist(
+        this.rows.map((entry) => (entry === row ? { ...row, connection } : entry)),
+      );
+      row.connection = connection;
+    }).catch((error: unknown) => {
+      this.logger?.warn(
+        { err: error, registrationId: row.registrationId },
+        "Failed to remove a redeemed invite from a connected host",
+      );
+    });
   }
   private scheduleAcceptanceRetry(
     row: Saved,
