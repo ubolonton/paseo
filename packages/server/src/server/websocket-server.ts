@@ -237,7 +237,8 @@ import {
   type AccessTransport,
   type ProvenDeviceIdentity,
 } from "./access/index.js";
-import { ProxyPrincipals } from "./proxy-principals.js";
+import { TailnetAccounts } from "./tailnet-accounts.js";
+import type { TailnetIdentity } from "./tailnet-proxy.js";
 import {
   logConnectionRejection,
   loggingUpgradeCallback,
@@ -382,8 +383,8 @@ interface WebSocketConnectionIdentity {
   clientId?: string;
   sessionId?: string;
   appVersion?: string;
-  // The login that a trusted proxy put in the principal header (ProxyPrincipals).
-  proxyLogin?: string;
+  // What a trusted proxy put in its headers (TailnetProxy).
+  tailnetIdentity?: TailnetIdentity;
 }
 
 interface WebSocketServerConfig {
@@ -1024,7 +1025,7 @@ export class VoiceAssistantWebSocketServer {
   }
   private readonly passwordStore: DaemonPasswordStore;
   private readonly accessService: AccessService;
-  private readonly proxyPrincipals: ProxyPrincipals | null;
+  private readonly tailnetAccounts: TailnetAccounts | null;
   private readonly worktreesRoot: string | undefined;
   private readonly daemonConfigStore: DaemonConfigStore;
   private readonly notifications: Notifications;
@@ -1360,7 +1361,7 @@ export class VoiceAssistantWebSocketServer {
     });
     this.accessService = auth.accessService;
     this.passwordStore = auth.accessService.passwordStore;
-    this.proxyPrincipals = ProxyPrincipals.fromEnv(this.logger);
+    this.tailnetAccounts = TailnetAccounts.fromEnv(this.logger, this.accessService);
     this.daemonConfigStore = daemonConfigStore;
     this.bindAuthAndConfigListeners(providerSnapshotManager, speech);
     this.mcpBaseUrl = mcpBaseUrl;
@@ -1514,7 +1515,7 @@ export class VoiceAssistantWebSocketServer {
           req,
           wsConfig.getAllowedOrigins?.() ?? wsConfig.allowedOrigins ?? new Set(),
           wsConfig.getHostnames?.() ?? wsConfig.hostnames,
-          loggingUpgradeCallback(this.logger, req, this.proxyPrincipals, callback),
+          loggingUpgradeCallback(this.logger, req, this.tailnetAccounts?.proxy ?? null, callback),
         );
       },
     });
@@ -2281,8 +2282,9 @@ export class VoiceAssistantWebSocketServer {
     this.socketIdentities.set(ws, identity);
     const connectionLogger = this.logger.child(toConnectionLogFields(identity));
     // The callers that pass a request pause the socket, so frames wait for this lookup.
-    if (this.proxyPrincipals?.readLogin(request) !== undefined) {
-      identity.proxyLogin = await this.proxyPrincipals.trustedLogin(
+    const tailnetProxy = this.tailnetAccounts?.proxy;
+    if (tailnetProxy?.readIdentity(request) !== undefined) {
+      identity.tailnetIdentity = await tailnetProxy.trustedIdentity(
         request,
         identity,
         connectionLogger,
@@ -3155,14 +3157,12 @@ export class VoiceAssistantWebSocketServer {
     pending: PendingConnection,
     proof?: AccessDeviceProof,
   ): HelloAnswer | Promise<HelloAnswer> {
-    const proxyAnswer = this.answerProxyHello(message, pending);
-    if (proxyAnswer) return proxyAnswer;
     const sourceKey =
       pending.identity.transport === "relay"
         ? "relay"
         : passwordSourceKeyForIp(pending.identity.remoteAddress, "direct");
     const authenticators = this.pluginRuntime?.accessAuthenticators;
-    return this.accessService.resolveHello<SessionAdmission>({
+    const answer = this.accessService.resolveHello<SessionAdmission>({
       hello: message,
       transport: pending.identity.transport === "relay" ? "relay" : "direct",
       sourceKey,
@@ -3186,6 +3186,10 @@ export class VoiceAssistantWebSocketServer {
       proof,
       beforeInvitationRedeem: (invitation) => this.checkInvitationRedeemAllowed(invitation),
     });
+    const tailnetIdentity = pending.identity.tailnetIdentity;
+    return this.tailnetAccounts && tailnetIdentity && !pending.admission
+      ? this.tailnetAccounts.answerHello(answer, tailnetIdentity, pending.connectionLogger)
+      : answer;
   }
 
   /** Sends the refusal or the challenge, unless the connection ended while the answer was found. */
@@ -3420,41 +3424,12 @@ export class VoiceAssistantWebSocketServer {
     await this.finalizeHello({ ws, message: hello, pending });
   }
 
-  /**
-   * A trusted proxy login with permissions wins over a hello credential, which is then ignored: one
-   * identity gives the permissions of the connection. A login without permissions goes to the
-   * normal check when the client brings a credential, as a connection without a login does.
-   * Returns null to defer to that check.
-   */
-  private answerProxyHello(
-    message: WSHelloMessage,
-    pending: PendingConnection,
-  ): HelloAnswer | null {
-    const proxyLogin = pending.identity.proxyLogin;
-    if (pending.admission || proxyLogin === undefined || !this.proxyPrincipals) return null;
-    const admission = this.proxyPrincipals.admission(proxyLogin);
-    if (admission) {
-      pending.connectionLogger.info(
-        { principalId: admission.principalId, permissions: admission.permissions },
-        "Admitted proxy principal",
-      );
-      return { kind: "admitted", admission };
-    }
-    if (message.auth || message.device || pending.passwordOnOpen !== undefined) return null;
-    pending.connectionLogger.warn({ proxyLogin }, "Rejected hello from unknown proxy principal");
-    return {
-      kind: "rejected",
-      reason: "password_required",
-      message: `Login ${proxyLogin} has no permissions on this daemon`,
-    };
-  }
-
   private logHelloRejection(ws: WebSocketLike, reason: string): void {
     const identity = this.socketIdentities.get(ws);
     logConnectionRejection(this.logger, {
       stage: "hello",
       remoteAddress: identity?.remoteAddress,
-      proxyLogin: identity?.proxyLogin,
+      tailnetIdentity: identity?.tailnetIdentity,
       reason,
     });
   }

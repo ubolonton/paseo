@@ -3,7 +3,7 @@
 A connected host that the destination daemon refuses with an authentication failure keeps
 retrying. Upstream stops it in status `error` until the operator changes the registration or
 restarts the source daemon ([connected hosts](../../docs/connected-hosts.md#connections-and-recovery)).
-A transient refusal, such as one reconnect without a trusted proxy login, then stops all fleet calls
+A transient refusal, such as one reconnect without a trusted tailnet identity, then stops all fleet calls
 to that host.
 
 ## Behavior
@@ -25,10 +25,10 @@ On the source daemon, at warn:
 
 On the destination daemon, at warn:
 
-- `Rejected WebSocket connection`: `stage` (`upgrade` or `hello`), `remoteAddress`, `proxyLogin`,
-  `reason`. At `upgrade`, `proxyLogin` is the principal header as received. At `hello`, it is the
-  login that passed the trust check; `null` means no header or an untrusted peer (see
-  [proxy principals](proxy-principals.md#operations)).
+- `Rejected WebSocket connection`: `stage` (`upgrade` or `hello`), `remoteAddress`,
+  `tailnetIdentity`, `reason`. At `upgrade`, `tailnetIdentity` is the proxy headers as received. At
+  `hello`, it is the identity that passed the trust check; `null` means no header or an untrusted
+  peer (see [tailnet accounts](tailnet-accounts.md#operations)).
 - `Evicting sessions after daemon password change`: `sessions`, `reason`. Upstream logs this at
   trace only, and the eviction closes the links with `Incorrect password` or `Password required`.
 

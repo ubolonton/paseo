@@ -1,6 +1,10 @@
 import type { IncomingMessage } from "node:http";
 import type pino from "pino";
-import type { ProxyPrincipals } from "./proxy-principals.js";
+import {
+  describeTailnetIdentity,
+  type TailnetIdentity,
+  type TailnetProxy,
+} from "./tailnet-proxy.js";
 
 type UpgradeCallback = (res: boolean, code?: number, message?: string) => void;
 
@@ -14,9 +18,9 @@ export function logConnectionRejection(
   input: {
     stage: "upgrade" | "hello";
     remoteAddress: string | undefined;
-    // At the upgrade: the principal header as received. At the hello: the login after the
-    // trust check (ProxyPrincipals.trustedLogin logs a header that it does not trust).
-    proxyLogin: string | undefined;
+    // At the upgrade: the proxy headers as received. At the hello: the identity after the trust
+    // check (TailnetProxy.trustedIdentity logs headers that it does not trust).
+    tailnetIdentity: TailnetIdentity | undefined;
     reason: string;
   },
 ): void {
@@ -24,7 +28,9 @@ export function logConnectionRejection(
     {
       stage: input.stage,
       remoteAddress: input.remoteAddress ?? null,
-      proxyLogin: input.proxyLogin ?? null,
+      tailnetIdentity: input.tailnetIdentity
+        ? describeTailnetIdentity(input.tailnetIdentity)
+        : null,
       reason: input.reason,
     },
     "Rejected WebSocket connection",
@@ -34,13 +40,13 @@ export function logConnectionRejection(
 export function logUpgradeRejection(
   logger: pino.Logger,
   request: IncomingMessage,
-  proxyPrincipals: ProxyPrincipals | null,
+  tailnetProxy: TailnetProxy | null,
   reason: string,
 ): void {
   logConnectionRejection(logger, {
     stage: "upgrade",
     remoteAddress: request.socket?.remoteAddress,
-    proxyLogin: proxyPrincipals?.readLogin(request),
+    tailnetIdentity: tailnetProxy?.readIdentity(request),
     reason,
   });
 }
@@ -49,11 +55,11 @@ export function logUpgradeRejection(
 export function loggingUpgradeCallback(
   logger: pino.Logger,
   request: IncomingMessage,
-  proxyPrincipals: ProxyPrincipals | null,
+  tailnetProxy: TailnetProxy | null,
   callback: UpgradeCallback,
 ): UpgradeCallback {
   return (res, code, message) => {
-    if (!res) logUpgradeRejection(logger, request, proxyPrincipals, `${code} ${message ?? ""}`);
+    if (!res) logUpgradeRejection(logger, request, tailnetProxy, `${code} ${message ?? ""}`);
     callback(res, code, message);
   };
 }

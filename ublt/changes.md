@@ -8,7 +8,7 @@ Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 | --------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `fork-meta`                 | none                                                                           | none                                                                                                        |
 | `no-self-update`            | [features/no-self-update.md](features/no-self-update.md)                       | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts`                      |
-| `proxy-principals`          | [features/proxy-principals.md](features/proxy-principals.md)                   | `websocket-server.ts`                                                                                       |
+| `tailnet-accounts`          | [features/tailnet-accounts.md](features/tailnet-accounts.md)                   | `websocket-server.ts`                                                                                       |
 | `plugin-permissions`        | [features/plugin-permissions.md](features/plugin-permissions.md)               | `plugins/plugin-process-protocol.ts`                                                                        |
 | `default-agent-profile`     | [features/default-agent-profile.md](features/default-agent-profile.md)         | `plugins/builtin/index.ts`                                                                                  |
 | `claude-ai-title`           | [features/claude-ai-title.md](features/claude-ai-title.md)                     | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
@@ -40,13 +40,22 @@ the change.
 Upstream marks the `daemonSelfUpdate` server-info flag for removal (its `COMPAT` comment). If it is
 gone, find what the app uses to show the update action.
 
-### proxy-principals
+### tailnet-accounts
 
-The header is read in `attachSocket` and used in `answerHello`, before `AccessService.resolveHello`.
-A new admission path that skips them also skips the header. A login without permissions defers to
-`resolveHello` when the client brings any credential: `hello.auth`, `hello.device`, or a password on
-open. A new kind of credential goes in that check. A new connection transport needs a decision on
-whether its peer can be a proxy (`ProxyPeer`).
+Code: `tailnet-accounts.ts` (file, accounts, binding step) and `tailnet-proxy.ts` (headers, whois
+trust). `websocket-server.ts` builds `TailnetAccounts` after the `AccessService`, reads the headers
+in `attachSocket`, and hands the answer of `AccessService.resolveHello` to
+`TailnetAccounts.answerHello` in `answerHello`. Check:
+
+- `fallsThroughToBinding` knows upstream's "nobody matched" answers by reason (`auth_required`,
+  `password_required`) and auth method (not `plugin` or `invite`), and the open-mode Owner
+  admission by `unprotected`. A new upstream refusal or admission in `decideHello` needs a decision.
+- The binding admission has no `provenDevice`. Upstream enrolls a session's proven key in
+  `AccessService.callerDeviceEnrollment`. A new enrollment path that reads something else, such as
+  the challenge proof, needs a check that binding sessions cannot reach it.
+- Upstream's account list does not show the external key, so the accounts are found by the
+  `ublt.principal` metadata. If upstream lists accounts by external provider, use that.
+- A new connection transport needs a decision on whether its peer can be a proxy (`ProxyPeer`).
 
 ### plugin-permissions
 
