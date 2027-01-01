@@ -3,8 +3,9 @@
 A connected host that the destination daemon refuses with an authentication failure keeps
 retrying. Upstream stops it in status `error` until the operator changes the registration or
 restarts the source daemon ([connected hosts](../../docs/connected-hosts.md#connections-and-recovery)).
-A transient refusal, such as one while the operator pairs the link or provisions its account
-([host link device key](host-link-device-key.md)), then stops all fleet calls to that host.
+A link signs in through the [tailnet bindings](tailnet-accounts.md) of its node. A transient
+refusal, such as one reconnect while the destination cannot check the proxy (a failed whois) or
+before it lists the node's binding, then stops all fleet calls to that host.
 
 ## Behavior
 
@@ -13,8 +14,9 @@ A transient refusal, such as one while the operator pairs the link or provisions
   start when the host comes online.
 - Each attempt uses a new client, so a refusal from an earlier attempt does not count against it.
 - `server_id_mismatch`, `self_host` and `duplicate_host` stay terminal.
-- Wrong credentials now retry every 30 s with no end. Each attempt adds a failed password check on
-  the destination. Its attempt limiter delays checks after 3 failures in a minute.
+- A lasting refusal, such as a node without a binding, now retries every 30 s with no end. Each
+  attempt logs a rejection on the destination. A wrong password also adds a failed password check,
+  and the attempt limiter delays checks after 3 failures in a minute.
 
 ## Log lines
 
