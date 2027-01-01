@@ -14,7 +14,6 @@ Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 | `claude-ai-title`           | [features/claude-ai-title.md](features/claude-ai-title.md)                     | `bootstrap.ts`, `agent/providers/claude/agent.ts`, `agent/agent-sdk-types.ts`, `agent/provider-registry.ts` |
 | `child-env-hygiene`         | [features/child-env-hygiene.md](features/child-env-hygiene.md)                 | `paseo-env.ts`, `agent/providers/omp/agent.ts`, `config-environment.ts`                                     |
 | `connected-host-auth-retry` | [features/connected-host-auth-retry.md](features/connected-host-auth-retry.md) | `connected-hosts/index.ts`, `connected-hosts/hosts.e2e.test.ts`, `websocket-server.ts`                      |
-| `host-link-device-key`      | [features/host-link-device-key.md](features/host-link-device-key.md)           | `connected-hosts/index.ts`                                                                                  |
 
 Paths are under `packages/server/src/server/`. Fork code is in new files next to them, named after
 the change.
@@ -137,15 +136,3 @@ errors recover ..." expects `nextRetryAt` to be set. Check:
 - A new hello rejection path or auth close in `websocket-server.ts` that skips `rejectHello`.
   `rejectTunnelHello` does, but serves network tunnels, not host links.
 - If upstream retries authentication failures itself, drop this change.
-
-### host-link-device-key
-
-The code is in `connected-hosts/host-link-device-key.ts`. `ConnectedHosts.start` spreads
-`hostLinkDeviceAuth` into the options of `createHostClient`, and `dropRedeemedInvite` removes the
-invite from the saved connection. Check:
-
-- The key directory name starts with `hosts.json.`, which `daemon-state-guard.ts` refuses to every
-  client (`SECRET_TOP_LEVEL_PREFIXES`). If upstream renames that prefix, rename the directory.
-- `createHostClient` still takes the invite from a `socket` connection, and the client still calls
-  `onInviteConsumed` once the destination redeems it.
-- If upstream gives links a key store, drop this change.
