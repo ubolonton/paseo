@@ -3,8 +3,8 @@
 A connected host that the destination daemon refuses with an authentication failure keeps
 retrying. Upstream stops it in status `error` until the operator changes the registration or
 restarts the source daemon ([connected hosts](../../docs/connected-hosts.md#connections-and-recovery)).
-A transient refusal, such as one reconnect without a trusted tailnet identity, then stops all fleet calls
-to that host.
+A transient refusal, such as one while the operator pairs the link or provisions its account
+([host link device key](host-link-device-key.md)), then stops all fleet calls to that host.
 
 ## Behavior
 
