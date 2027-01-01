@@ -1,14 +1,18 @@
 # Tailnet accounts
 
 The daemon keeps one account per principal, as a file lists them (ADR 0025 in the home-lab repo,
-`docs/adrs/0025-paseo-accounts-per-principal.md`). A principal is a person (`user:<name>`), a Tailscale tag (`tag:<tag>`), or a
-host, for its connected-host links (`host:<hostname>`). There are two ways in to an account:
+`docs/adrs/0025-paseo-accounts-per-principal.md`). A principal is a person (`user:<name>`) or a Tailscale tag (`tag:<tag>`). There are two ways in to
+an account:
 
 - A device key, paired with an upstream invite. This does not change.
 - A tailnet binding: a reverse proxy on the tailnet sends the login of an untagged node, or the tags
   of a tagged node, and the binding maps it to a principal.
 
 No password is necessary. Run the daemon in protected mode (`paseo access enable`).
+
+A daemon's connected-host links reach other daemons through the proxy, so they sign in with the
+tailnet identity of their node, as its other clients do: the owner's login, or the node's tags. A
+tagged agent host with links needs a binding for one of its tags.
 
 ## Configuration
 
@@ -32,8 +36,7 @@ and the daemon logs an error.
 {
   "principals": {
     "user:alice": ["daemon.read", "workspace.read", "workspace.write", "workspace.manage"],
-    "tag:ci": ["daemon.read", "workspace.read"],
-    "host:build-1": ["daemon.read", "workspace.read", "workspace.write"]
+    "tag:ci": ["daemon.read", "workspace.read"]
   },
   "bindings": [
     { "login": "alice@example.com", "principal": "user:alice" },
@@ -50,15 +53,16 @@ and the daemon logs an error.
   `principal` from `principals`, and an optional `ceiling`, a permission list that limits the
   session.
 
-The daemon does not start if the file is not valid JSON, has an unknown key, names an unknown
-permission or principal, or binds one login or tag twice.
+The daemon does not start if the file is not valid JSON, has an unknown key, has a principal id
+other than `user:` or `tag:`, names an unknown permission or principal, or binds one login or tag
+twice.
 
 ## Accounts
 
 At each start, the daemon upserts one account per principal with upstream's external key
 (`ublt`, principal id), label = principal id, the permissions of the file, and the metadata
-`ublt.principal` = principal id. `user:` accounts are people; `tag:` and `host:` accounts are
-service accounts. The file wins: a permission change in the app lasts until the next start.
+`ublt.principal` = principal id. `user:` accounts are people; `tag:` accounts are service
+accounts. The file wins: a permission change in the app lasts until the next start.
 
 The daemon revokes an active account with `ublt.principal` metadata whose principal the file no
 longer lists (upstream `revokeAccount`: it has no delete). This also revokes the account's device

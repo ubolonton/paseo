@@ -23,7 +23,7 @@ const EXTERNAL_PROVIDER = "ublt";
 const PRINCIPAL_METADATA_KEY = "ublt.principal";
 // Shows plugins and audit hooks which binding admitted a session (`PluginCallOrigin`).
 const BINDING_SESSION_METADATA_KEY = "ublt.tailnetBinding";
-const PRINCIPAL_ID = /^(user|tag|host):\S+$/;
+const PRINCIPAL_ID = /^(user|tag):\S+$/;
 const FILE_KEYS = new Set(["principals", "bindings"]);
 const BINDING_KEYS = new Set(["login", "tag", "principal", "ceiling"]);
 // The system acts for the file. No account id: audit hooks show the system account as the actor.
@@ -266,8 +266,7 @@ export function parsePrincipalsFile(file: string, text: string): PrincipalsFile 
 
   const principals = new Map<string, readonly DaemonPermission[]>();
   for (const [id, permissions] of Object.entries(root.principals as Record<string, unknown>)) {
-    if (!PRINCIPAL_ID.test(id))
-      fail(`principal "${id}" must be user:<name>, tag:<tag> or host:<name>`);
+    if (!PRINCIPAL_ID.test(id)) fail(`principal "${id}" must be user:<name> or tag:<tag>`);
     principals.set(id, parsePermissionList(permissions, `the permissions of "${id}"`, fail));
   }
 

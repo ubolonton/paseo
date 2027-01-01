@@ -198,6 +198,7 @@ describe("parsePrincipalsFile", () => {
     ["an unknown permission", { principals: { "user:bob": ["daemon.reed"] } }],
     ["no permissions", { principals: { "user:bob": [] } }],
     ["a bad principal id", { principals: { bob: ["daemon.read"] } }],
+    ["a host principal", { principals: { "host:build-1": ["daemon.read"] } }],
     [
       "a binding to an unknown principal",
       { principals: {}, bindings: [{ login: "b@x", principal: "user:bob" }] },
