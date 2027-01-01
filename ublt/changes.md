@@ -8,7 +8,6 @@ Problems in upstream Paseo itself are in [upstream-gaps.md](upstream-gaps.md).
 | --------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `fork-meta`                 | none                                                                           | none                                                                                                        |
 | `no-self-update`            | [features/no-self-update.md](features/no-self-update.md)                       | `websocket-server.ts`, `session/daemon/daemon-session.ts`, `daemon-client.e2e.test.ts`                      |
-| `password-permissions`      | [features/password-permissions.md](features/password-permissions.md)           | `websocket-server.ts`                                                                                       |
 | `proxy-principals`          | [features/proxy-principals.md](features/proxy-principals.md)                   | `websocket-server.ts`                                                                                       |
 | `plugin-permissions`        | [features/plugin-permissions.md](features/plugin-permissions.md)               | `plugins/plugin-process-protocol.ts`                                                                        |
 | `default-agent-profile`     | [features/default-agent-profile.md](features/default-agent-profile.md)         | `plugins/builtin/index.ts`                                                                                  |
@@ -40,17 +39,6 @@ the change.
 
 Upstream marks the `daemonSelfUpdate` server-info flag for removal (its `COMPAT` comment). If it is
 gone, find what the app uses to show the update action.
-
-### password-permissions
-
-A new `SessionAuthMethod` that the password admits must go in `PASSWORD_AUTH_METHODS`.
-Owner `device_key` sessions are limited too, because a password sign-in from an app without
-`keeps_host_password` saves an Owner device key (`AccessService.admitWithPassword`). If upstream
-marks such credentials, or stops saving them, limit only those.
-The limit must also be the admission's `permissionCeiling`: the daemon re-derives permissions as
-account permissions ∩ ceiling (`resolveEffectiveCallerPermissions`, `refreshAdmission`,
-`updatePrincipalPermissions`, resumes), and the account is Owner. A new path that reads the
-account without the ceiling skips the limit.
 
 ### proxy-principals
 
