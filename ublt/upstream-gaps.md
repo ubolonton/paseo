@@ -27,6 +27,26 @@ Each entry feeds a later upstream proposal. Paths are at upstream `v0.22.0`.
   prompt.
 - **Fix**: upstream only.
 
+## Plugin approvals lose builtin plugins
+
+- **Problem**: a builtin plugin with client code, such as
+  [default-agent-profile](features/default-agent-profile.md), asks for approval again on each
+  connect. It happens when the host has a configured plugin that does not run (for example, plugins
+  are disabled on the host) and the client has a decision for it. Observed 2027-01-01 on a fleet
+  host.
+- **Cause** (paths at upstream `v0.23.0`): on each catalog refresh, a decided plugin id that is
+  missing from the catalog makes the app call `listPlugins()`
+  (`packages/app/src/plugins/catalog-sync-model.ts:128`). `pruneHostPlugins` then deletes every
+  decision of the host that is not in that list (`packages/app/src/plugins/execution-approval/store.ts:299`).
+  The server lists only `config.plugins`, not the builtins
+  (`packages/server/src/server/plugins/index.ts:511`). So the prune deletes the builtins'
+  decisions, and the stale decision that caused it stays missing from the catalog for the next
+  refresh.
+- **Workaround**: Settings → General → "Run plugins without asking", or remove the plugin that does
+  not run from the host's config.
+- **Fix**: upstream only. Include builtins in `listPlugins`, or make the prune keep builtin ids, or
+  prune only ids that are in neither the catalog nor the list.
+
 ## Composer items render only on their own host
 
 - **Problem**: a plugin must be on each host to change that host's New Agent form.
