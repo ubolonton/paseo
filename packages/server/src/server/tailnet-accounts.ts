@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import type pino from "pino";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import {
@@ -8,13 +9,16 @@ import {
   type DaemonPermission,
 } from "./authorization/index.js";
 import type { AccessCallerContext, AccessHelloAnswer, AccessService } from "./access/index.js";
+import { computeAvatarRevision } from "./access/internal/avatars.js";
+import { validateSquareImage } from "../utils/square-image.js";
 import { describeTailnetIdentity, TailnetProxy, type TailnetIdentity } from "./tailnet-proxy.js";
 import type { SessionAdmission } from "./websocket-server.js";
 
 // One account per principal (ADR 0025 of the home lab). The principals file lists the principals
-// with their permissions, and the tailnet bindings. At start, the daemon upserts one account per
-// principal, with the external key (ublt, <principal id>), and revokes the accounts of principals
-// that the file no longer lists. A binding is a way in to an account: after upstream's admission
+// with their permissions and optional avatars, and the tailnet bindings. At start, the daemon
+// upserts one account per principal, with the external key (ublt, <principal id>), and revokes the
+// accounts of principals that the file no longer lists. The label is only for display: matching
+// and revocation use the external key and the metadata. A binding is a way in to an account: after upstream's admission
 // finds no sign-in, a login or a tag from a trusted proxy (TailnetProxy) maps to one account.
 
 const EXTERNAL_PROVIDER = "ublt";
@@ -23,8 +27,10 @@ const EXTERNAL_PROVIDER = "ublt";
 const PRINCIPAL_METADATA_KEY = "ublt.principal";
 // Shows plugins and audit hooks which binding admitted a session (`PluginCallOrigin`).
 const BINDING_SESSION_METADATA_KEY = "ublt.tailnetBinding";
-const PRINCIPAL_ID = /^(user|tag):\S+$/;
+// The kind prefix, then the label.
+const PRINCIPAL_ID = /^(user|tag):(\S+)$/;
 const FILE_KEYS = new Set(["principals", "bindings"]);
+const PRINCIPAL_KEYS = new Set(["permissions", "avatar"]);
 const BINDING_KEYS = new Set(["login", "tag", "principal", "ceiling"]);
 // The system acts for the file. No account id: audit hooks show the system account as the actor.
 const FILE_CALLER: AccessCallerContext = { permissions: OWNER_PERMISSIONS, transport: "local_ipc" };
@@ -38,9 +44,22 @@ export interface TailnetBinding {
   ceiling?: readonly DaemonPermission[];
 }
 
+export interface Principal {
+  label: string;
+  permissions: readonly DaemonPermission[];
+  /** Absolute path of an image on this host. */
+  avatar?: string;
+}
+
 export interface PrincipalsFile {
-  principals: ReadonlyMap<string, readonly DaemonPermission[]>;
+  principals: ReadonlyMap<string, Principal>;
   bindings: readonly TailnetBinding[];
+}
+
+/** An avatar image that passed upstream's upload check, and its upstream revision. */
+export interface LoadedAvatar {
+  data: string;
+  revision: string;
 }
 
 type BindingMatch = { binding: TailnetBinding } | { refusal: string };
@@ -85,7 +104,10 @@ export class TailnetAccounts {
     // constructor of the WebSocket server to change, an upstream touch point.
     // oxlint-disable-next-line paseo/no-sync-io
     const parsed = parsePrincipalsFile(file, fs.readFileSync(file, "utf8"));
+    const avatars = loadAvatars(file, parsed.principals);
     const accountIds = provisionAccounts(access, parsed.principals, logger);
+    // Never rejects. Sessions see the avatars once they are set, as after an app upload.
+    void applyAvatars(access, accountIds, avatars, logger);
     logger.info(
       {
         principals: [...parsed.principals.keys()],
@@ -219,15 +241,16 @@ function describeBinding(binding: TailnetBinding): string {
  */
 export function provisionAccounts(
   access: AccessService,
-  principals: ReadonlyMap<string, readonly DaemonPermission[]>,
+  principals: ReadonlyMap<string, Principal>,
   logger: pino.Logger,
 ): ReadonlyMap<string, string> {
   const accountIds = new Map<string, string>();
-  for (const [principal, permissions] of principals) {
+  // The upsert writes label, service, permissions and metadata only. The avatar stays.
+  for (const [principal, { label, permissions }] of principals) {
     const { account } = access.upsertExternalAccount(FILE_CALLER, {
       provider: EXTERNAL_PROVIDER,
       subject: principal,
-      label: principal,
+      label,
       permissions,
       service: !principal.startsWith("user:"),
       metadata: { [PRINCIPAL_METADATA_KEY]: principal },
@@ -253,6 +276,70 @@ export function provisionAccounts(
   return accountIds;
 }
 
+/**
+ * Reads and checks each principal's avatar as upstream checks an upload
+ * (`AccountAvatarStore.applySource`). Throws on an unreadable or invalid image, so that the daemon
+ * does not start. Returns principal id → avatar.
+ */
+export function loadAvatars(
+  file: string,
+  principals: ReadonlyMap<string, Principal>,
+): ReadonlyMap<string, LoadedAvatar> {
+  const avatars = new Map<string, LoadedAvatar>();
+  for (const [principal, { avatar }] of principals) {
+    if (avatar === undefined) continue;
+    try {
+      // Read once, at start; see `TailnetAccounts.fromEnv`.
+      // oxlint-disable-next-line paseo/no-sync-io
+      const bytes = fs.readFileSync(avatar);
+      const image = validateSquareImage(bytes, { subject: "Avatar" });
+      avatars.set(principal, {
+        data: bytes.toString("base64"),
+        revision: computeAvatarRevision(image.mimeType, image.data),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${file}: the avatar of "${principal}" (${avatar}): ${reason}`, {
+        cause: error,
+      });
+    }
+  }
+  return avatars;
+}
+
+/**
+ * Sets each avatar through upstream, which stores it and tells clients (`account_updated`). Skips
+ * an account whose stored avatar has the same revision. A principal without an avatar in the file
+ * keeps the account's avatar.
+ */
+export function applyAvatars(
+  access: AccessService,
+  accountIds: ReadonlyMap<string, string>,
+  avatars: ReadonlyMap<string, LoadedAvatar>,
+  logger: pino.Logger,
+): Promise<void> {
+  const updates = [...avatars].map(async ([principal, avatar]) => {
+    const accountId = accountIds.get(principal);
+    if (!accountId) return;
+    try {
+      // Reads the file too: the revision of a missing avatar file is null.
+      const current = await access.getAccountAvatar(accountId);
+      if (current.avatarRevision === avatar.revision) return;
+      await access.setAccountAvatar(FILE_CALLER, {
+        accountId,
+        source: { type: "upload", data: avatar.data },
+      });
+      logger.info({ principal, accountId }, "Set the avatar of a principal account");
+    } catch (err) {
+      logger.error(
+        { err, principal, accountId },
+        "Failed to set the avatar of a principal account",
+      );
+    }
+  });
+  return Promise.all(updates).then(() => undefined);
+}
+
 export function parsePrincipalsFile(file: string, text: string): PrincipalsFile {
   const fail = (message: string): never => {
     throw new Error(`${file}: ${message}`);
@@ -262,19 +349,37 @@ export function parsePrincipalsFile(file: string, text: string): PrincipalsFile 
   const root = raw as Record<string, unknown>;
   const unknownKey = Object.keys(root).find((key) => !FILE_KEYS.has(key));
   if (unknownKey !== undefined) fail(`unknown key "${unknownKey}"`);
-  if (!isPlainObject(root.principals)) fail('"principals" must map principal id to permissions');
+  const principals = parsePrincipals(root.principals, fail);
+  return { principals, bindings: parseBindings(root.bindings ?? [], principals, fail) };
+}
 
-  const principals = new Map<string, readonly DaemonPermission[]>();
-  for (const [id, permissions] of Object.entries(root.principals as Record<string, unknown>)) {
-    if (!PRINCIPAL_ID.test(id)) fail(`principal "${id}" must be user:<name> or tag:<tag>`);
-    principals.set(id, parsePermissionList(permissions, `the permissions of "${id}"`, fail));
+type Fail = (message: string) => never;
+
+function parsePrincipals(raw: unknown, fail: Fail): Map<string, Principal> {
+  if (!isPlainObject(raw)) fail('"principals" must map principal id to permissions');
+  const principals = new Map<string, Principal>();
+  const principalsByLabel = new Map<string, string>();
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    const label =
+      PRINCIPAL_ID.exec(id)?.[2] ?? fail(`principal "${id}" must be user:<name> or tag:<tag>`);
+    const other = principalsByLabel.get(label);
+    if (other !== undefined)
+      fail(`principals "${other}" and "${id}" have the same label "${label}"`);
+    principalsByLabel.set(label, id);
+    principals.set(id, { label, ...parsePrincipalValue(id, value, fail) });
   }
+  return principals;
+}
 
-  const rawBindings = root.bindings ?? [];
-  if (!Array.isArray(rawBindings)) fail('"bindings" must be an array');
+function parseBindings(
+  raw: unknown,
+  principals: ReadonlyMap<string, Principal>,
+  fail: Fail,
+): TailnetBinding[] {
+  if (!Array.isArray(raw)) fail('"bindings" must be an array');
   const bindings: TailnetBinding[] = [];
   const seen = new Set<string>();
-  for (const [index, entry] of (rawBindings as unknown[]).entries()) {
+  for (const [index, entry] of (raw as unknown[]).entries()) {
     const where = `binding ${index}`;
     if (!isPlainObject(entry)) fail(`${where} must be an object`);
     const fields = entry as Record<string, unknown>;
@@ -305,13 +410,30 @@ export function parsePrincipalsFile(file: string, text: string): PrincipalsFile 
         : {}),
     });
   }
-  return { principals, bindings };
+  return bindings;
+}
+
+// A permission list, or { permissions, avatar? }.
+function parsePrincipalValue(id: string, value: unknown, fail: Fail): Omit<Principal, "label"> {
+  const what = `the permissions of "${id}"`;
+  if (!isPlainObject(value)) return { permissions: parsePermissionList(value, what, fail) };
+  const fields = value as Record<string, unknown>;
+  const unknownField = Object.keys(fields).find((key) => !PRINCIPAL_KEYS.has(key));
+  if (unknownField !== undefined) fail(`principal "${id}" has unknown key "${unknownField}"`);
+  const { avatar } = fields;
+  if (avatar !== undefined && (typeof avatar !== "string" || !path.isAbsolute(avatar))) {
+    fail(`the avatar of "${id}" must be an absolute path`);
+  }
+  return {
+    permissions: parsePermissionList(fields.permissions, what, fail),
+    ...(avatar !== undefined ? { avatar: avatar as string } : {}),
+  };
 }
 
 function parsePermissionList(
   value: unknown,
   what: string,
-  fail: (message: string) => never,
+  fail: Fail,
 ): readonly DaemonPermission[] {
   if (!Array.isArray(value) || value.length === 0 || !value.every((p) => typeof p === "string")) {
     fail(`${what} must be a non-empty array of strings`);

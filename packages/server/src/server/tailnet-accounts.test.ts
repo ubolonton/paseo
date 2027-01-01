@@ -4,12 +4,13 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import pino from "pino";
 import { WebSocket } from "ws";
-import { afterEach, describe, expect, onTestFinished, test } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createMemoryDeviceKeyStore, generateDeviceKeypair } from "@getpaseo/client";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { createTestLogger } from "../test-utils/test-logger.js";
 import { createTempDir } from "../test-utils/temp-dir.js";
 import { AccessService } from "./access/index.js";
+import { computeAvatarRevision } from "./access/internal/avatars.js";
 import { accessSchema } from "./access/internal/schema.js";
 import { OWNER_PERMISSIONS } from "./authorization/index.js";
 import { openDaemonDatabase } from "./database/index.js";
@@ -18,7 +19,13 @@ import {
   makeOwnerIpcClient,
   makeTestDaemonClient,
 } from "./plugins/test-fixtures/access-e2e-harness.js";
-import { parsePrincipalsFile, provisionAccounts, TailnetAccounts } from "./tailnet-accounts.js";
+import {
+  applyAvatars,
+  loadAvatars,
+  parsePrincipalsFile,
+  provisionAccounts,
+  TailnetAccounts,
+} from "./tailnet-accounts.js";
 import { TailnetProxy, type ProxyPeer } from "./tailnet-proxy.js";
 import { createTestPaseoDaemon } from "./test-utils/paseo-daemon.js";
 import { rawHello } from "./test-utils/raw-hello.js";
@@ -44,6 +51,12 @@ const FILE = {
   ],
 };
 const MANAGER = { permissions: OWNER_PERMISSIONS, accountId: "owner" };
+// The smallest PNG header that upstream's square-image check accepts.
+const PNG_1X1 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00,
+]);
+const PNG_1X1_REVISION = computeAvatarRevision("image/png", PNG_1X1.toString("base64"));
 
 interface FakeTailscaled {
   socket: string;
@@ -185,6 +198,10 @@ describe("parsePrincipalsFile", () => {
       "tag:build",
       "user:root",
     ]);
+    expect(parsed.principals.get("tag:ci")).toEqual({
+      label: "ci",
+      permissions: ["daemon.read", "workspace.read"],
+    });
     expect(parsed.bindings[1]).toEqual({
       kind: "login",
       value: "alice-phone@example.com",
@@ -198,6 +215,18 @@ describe("parsePrincipalsFile", () => {
     ["an unknown permission", { principals: { "user:bob": ["daemon.reed"] } }],
     ["no permissions", { principals: { "user:bob": [] } }],
     ["a bad principal id", { principals: { bob: ["daemon.read"] } }],
+    [
+      "two principals with one label",
+      { principals: { "user:ci": ["daemon.read"], "tag:ci": ["daemon.read"] } },
+    ],
+    [
+      "an unknown principal key",
+      { principals: { "user:bob": { permissions: ["daemon.read"], color: "red" } } },
+    ],
+    [
+      "a relative avatar path",
+      { principals: { "user:bob": { permissions: ["daemon.read"], avatar: "bob.png" } } },
+    ],
     ["a host principal", { principals: { "host:build-1": ["daemon.read"] } }],
     [
       "a binding to an unknown principal",
@@ -227,6 +256,17 @@ describe("parsePrincipalsFile", () => {
   ])("rejects %s", (_name, content) => {
     expect(() => parse(content)).toThrow(/^p\.json: /);
   });
+
+  test("reads a principal object with an avatar", () => {
+    const parsed = parse({
+      principals: { "user:bob": { permissions: ["daemon.read"], avatar: "/srv/bob.png" } },
+    });
+    expect(parsed.principals.get("user:bob")).toEqual({
+      label: "bob",
+      permissions: ["daemon.read"],
+      avatar: "/srv/bob.png",
+    });
+  });
 });
 
 describe("provisionAccounts", () => {
@@ -237,7 +277,7 @@ describe("provisionAccounts", () => {
     const again = provisionAccounts(access, parse(FILE).principals, logger);
     expect([...again]).toEqual([...first]);
     const alice = access.resolveAccount(first.get("user:alice")!);
-    expect(alice).toMatchObject({ label: "user:alice", service: false, revokedAt: null });
+    expect(alice).toMatchObject({ label: "alice", service: false, revokedAt: null });
     expect(new Set(alice!.permissions)).toEqual(new Set(OPERATOR));
     expect(access.resolveAccount(first.get("tag:ci")!)?.service).toBe(true);
 
@@ -264,9 +304,99 @@ describe("provisionAccounts", () => {
     expect(access.resolveAccount(account.id)?.revokedAt).toBeNull();
   });
 
+  test("finds its accounts by the external key and metadata, not the label", async () => {
+    const access = await createAccessService();
+    const logger = createTestLogger();
+    const first = provisionAccounts(access, parse(FILE).principals, logger);
+    access.updateAccount(MANAGER, { accountId: first.get("tag:ci")!, label: "alice" });
+    const again = provisionAccounts(access, parse(FILE).principals, logger);
+    expect([...again]).toEqual([...first]);
+    expect(access.resolveAccount(first.get("tag:ci")!)).toMatchObject({
+      label: "ci",
+      revokedAt: null,
+    });
+  });
+
   function parse(content: unknown) {
     return parsePrincipalsFile("p.json", JSON.stringify(content));
   }
+});
+
+describe("principal avatars", () => {
+  const FILE_WITH_AVATAR = (avatar: string) => ({
+    principals: { "user:alice": { permissions: OPERATOR, avatar }, "tag:ci": ["daemon.read"] },
+  });
+
+  async function provision(content: unknown) {
+    const access = await createAccessService();
+    const parsed = parsePrincipalsFile("p.json", JSON.stringify(content));
+    const accountIds = provisionAccounts(access, parsed.principals, createTestLogger());
+    return { access, accountIds, avatars: loadAvatars("p.json", parsed.principals) };
+  }
+
+  async function writeImage(bytes: Buffer): Promise<string> {
+    const file = path.join(await createTempDir("tailnet-avatar-"), "avatar.png");
+    await writeFile(file, bytes);
+    return file;
+  }
+
+  test("sets a new avatar through upstream, which tells clients", async () => {
+    const { access, accountIds, avatars } = await provision(
+      FILE_WITH_AVATAR(await writeImage(PNG_1X1)),
+    );
+    const events: string[] = [];
+    access.subscribe((event) => events.push(event.kind));
+    await applyAvatars(access, accountIds, avatars, createTestLogger());
+    const avatar = await access.getAccountAvatar(accountIds.get("user:alice")!);
+    expect(avatar).toMatchObject({
+      avatarRevision: PNG_1X1_REVISION,
+      avatar: { mimeType: "image/png", data: PNG_1X1.toString("base64") },
+    });
+    expect(events).toContain("account_updated");
+  });
+
+  test("does nothing after a restart when the account has the same avatar", async () => {
+    const content = FILE_WITH_AVATAR(await writeImage(PNG_1X1));
+    const { access, accountIds, avatars } = await provision(content);
+    await applyAvatars(access, accountIds, avatars, createTestLogger());
+    const setAvatar = vi.spyOn(access, "setAccountAvatar");
+    const parsed = parsePrincipalsFile("p.json", JSON.stringify(content));
+    provisionAccounts(access, parsed.principals, createTestLogger());
+    await applyAvatars(access, accountIds, avatars, createTestLogger());
+    expect(setAvatar).not.toHaveBeenCalled();
+    expect(access.resolveAccount(accountIds.get("user:alice")!)?.avatarRevision).toBe(
+      PNG_1X1_REVISION,
+    );
+  });
+
+  test.each([
+    ["an invalid image", async () => writeImage(Buffer.from("not an image"))],
+    ["a missing file", async () => "/nonexistent/avatar.png"],
+  ])("refuses %s at start", async (_name, avatarPath) => {
+    const parsed = parsePrincipalsFile(
+      "p.json",
+      JSON.stringify(FILE_WITH_AVATAR(await avatarPath())),
+    );
+    expect(() => loadAvatars("p.json", parsed.principals)).toThrow(
+      /^p\.json: the avatar of "user:alice" \(/,
+    );
+  });
+
+  test("a principal without an avatar keeps the one set in the app", async () => {
+    const { access, accountIds, avatars } = await provision(FILE);
+    const aliceId = accountIds.get("user:alice")!;
+    await access.setAccountAvatar(MANAGER, {
+      accountId: aliceId,
+      source: { type: "upload", data: PNG_1X1.toString("base64") },
+    });
+    provisionAccounts(
+      access,
+      parsePrincipalsFile("p.json", JSON.stringify(FILE)).principals,
+      createTestLogger(),
+    );
+    await applyAvatars(access, accountIds, avatars, createTestLogger());
+    expect((await access.getAccountAvatar(aliceId)).avatarRevision).toBe(PNG_1X1_REVISION);
+  });
 });
 
 describe("TailnetAccounts.match", () => {
@@ -355,7 +485,7 @@ describe("daemon with tailnet bindings", () => {
       await client.connect();
       const info = client.getLastServerInfoMessage();
       const accounts = (await owner.listAccessAccounts()).accounts;
-      const alice = accounts.find((account) => account.label === "user:alice");
+      const alice = accounts.find((account) => account.label === "alice");
       expect(info?.currentAccount?.id).toBe(alice?.id);
       expect(info?.permissions).toEqual(["daemon.read"]);
       // The device proved its key during the hello, and it is still not a credential.
@@ -371,7 +501,7 @@ describe("daemon with tailnet bindings", () => {
     await client.connect();
     await client.setAccessPolicy({ mode: "protected" });
     const accounts = (await owner.listAccessAccounts()).accounts;
-    expect(accounts.find((account) => account.label === "user:root")?.credentials).toEqual([]);
+    expect(accounts.find((account) => account.label === "root")?.credentials).toEqual([]);
   });
 
   test.skipIf(!lanIp)("refuses an unknown login and tags that match two bindings", async () => {

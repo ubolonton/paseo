@@ -35,7 +35,10 @@ and the daemon logs an error.
 ```json
 {
   "principals": {
-    "user:alice": ["daemon.read", "workspace.read", "workspace.write", "workspace.manage"],
+    "user:alice": {
+      "permissions": ["daemon.read", "workspace.read", "workspace.write", "workspace.manage"],
+      "avatar": "/etc/paseo/avatars/alice.png"
+    },
     "tag:ci": ["daemon.read", "workspace.read"]
   },
   "bindings": [
@@ -47,22 +50,35 @@ and the daemon logs an error.
 ```
 
 - `principals`: principal id → a non-empty list of
-  [daemon permissions](../../docs/permissions.md#permissions). The operator resolves roles to these
-  lists. The daemon knows no roles.
+  [daemon permissions](../../docs/permissions.md#permissions), or an object with `permissions` (that
+  list) and an optional `avatar` (the absolute path of an image on the daemon host). The operator
+  resolves roles to these lists. The daemon knows no roles.
 - `bindings` (optional): each has exactly one of `login` or `tag` (with the `tag:` prefix), a
   `principal` from `principals`, and an optional `ceiling`, a permission list that limits the
   session.
 
 The daemon does not start if the file is not valid JSON, has an unknown key, has a principal id
-other than `user:` or `tag:`, names an unknown permission or principal, or binds one login or tag
-twice.
+other than `user:` or `tag:`, has two principals with one label (`user:ci` and `tag:ci`), names an
+unknown permission or principal, binds one login or tag twice, or has an avatar that is not a
+readable, valid image.
 
 ## Accounts
 
 At each start, the daemon upserts one account per principal with upstream's external key
-(`ublt`, principal id), label = principal id, the permissions of the file, and the metadata
-`ublt.principal` = principal id. `user:` accounts are people; `tag:` accounts are service
-accounts. The file wins: a permission change in the app lasts until the next start.
+(`ublt`, principal id), the permissions of the file, and the metadata `ublt.principal` = principal
+id. The label is the principal id without its kind: `user:alice` → `alice`, `tag:ci` → `ci`. It is
+only for display: the daemon finds its accounts by the external key and the metadata. `user:`
+accounts are people; `tag:` accounts are service accounts. The file wins: a label or permission
+change in the app lasts until the next start.
+
+### Avatars
+
+The upsert does not change an account's avatar. For a principal with `avatar`, the daemon reads the
+image at start and checks it as upstream checks an app upload (PNG, JPEG, GIF, WebP or ICO, square,
+at most 1024 px and 512 KB). After the upsert, it compares the image's upstream revision with the
+account's stored avatar, and sets the image through upstream (as an app upload, which tells the
+connected clients) only when they differ. A principal without `avatar` keeps the account's avatar,
+such as one set in the app.
 
 The daemon revokes an active account with `ublt.principal` metadata whose principal the file no
 longer lists (upstream `revokeAccount`: it has no delete). This also revokes the account's device
@@ -138,10 +154,11 @@ The daemon never trusts the headers on:
   failed whois is not cached.
 - Log lines:
   - At start: `Tailnet proxy headers enabled` (headers, tag), `Tailnet accounts provisioned`
-    (principals, bindings), `Revoking the account of a removed principal`.
+    (principals, bindings), `Revoking the account of a removed principal`,
+    `Set the avatar of a principal account`, `Failed to set the avatar of a principal account`.
   - Per connection: `Admitted tailnet binding` (binding, account, permissions),
     `Refused tailnet identity` (identity, refusal), `Refused tailnet binding to a revoked account`,
     `Ignored tailnet proxy headers from an untrusted peer`, and
     `Tailscale whois failed; tailnet proxy headers not trusted`.
 - Invite a device to an account: `paseo access ls --json` gives the account id (label = principal
-  id), then `paseo access invite --add-device <accountId>` on the daemon host.
+  id without its kind), then `paseo access invite --add-device <accountId>` on the daemon host.

@@ -55,6 +55,11 @@ in `attachSocket`, and hands the answer of `AccessService.resolveHello` to
   the challenge proof, needs a check that binding sessions cannot reach it.
 - Upstream's account list does not show the external key, so the accounts are found by the
   `ublt.principal` metadata. If upstream lists accounts by external provider, use that.
+- Avatars use upstream's upload path: `validateSquareImage` (`utils/square-image.ts`) and
+  `computeAvatarRevision` (`access/internal/avatars.ts`) must still give the revision that
+  `AccessService.setAccountAvatar` stores for an `upload` source, and `getAccountAvatar` must still
+  give a null revision when the avatar file is gone. `upsertExternalAccount` must still leave
+  `avatar_revision` alone.
 - A new connection transport needs a decision on whether its peer can be a proxy (`ProxyPeer`).
 
 ### plugin-permissions
